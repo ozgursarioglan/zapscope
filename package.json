@@ -1,0 +1,35 @@
+{
+  "name": "zapscope",
+  "version": "0.1.0",
+  "description": "Scans ABAP custom code for changes needed before a move to S/4HANA and estimates the effort.",
+  "license": "Apache-2.0",
+  "type": "module",
+  "main": "dist/src/index.js",
+  "types": "dist/src/index.d.ts",
+  "bin": {
+    "zapscope": "dist/src/cli.js"
+  },
+  "files": [
+    "dist/src"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "tsc && node --test \"dist/test/**/*.test.js\""
+  },
+  "keywords": [
+    "abap",
+    "custom-code",
+    "migration",
+    "static-analysis"
+  ],
+  "dependencies": {
+    "@abaplint/core": "2.120.145"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^7.0.2"
+  }
+}
