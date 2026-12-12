@@ -221,7 +221,7 @@ test("effort: info-only objects cost nothing, config overrides merge with defaul
   const files = [{ filename: "zinfo.prog.abap", raw: "REPORT zinfo.\nSELECT * FROM bsis INTO TABLE lt_bsis.\n" }];
   assert.equal(analyze(files).objects[0]?.effort.likely, 0);
 
-  const effort = mergeEffortConfig({ hoursPerFinding: { info: 1 } as never, objectOverheadHours: 0 });
+  const effort = mergeEffortConfig({ hoursPerFinding: { info: 1 }, objectOverheadHours: 0 });
   assert.equal(effort.hoursPerFinding.high, DEFAULT_EFFORT.hoursPerFinding.high);
   assert.equal(analyze(files, { effort }).objects[0]?.effort.likely, 1);
 });
@@ -278,15 +278,15 @@ test("usage: CSV with header, separators and missing type", () => {
   assert.deepEqual(byName.get("ZFOO"), { executions: 5, used: true });
   assert.deepEqual(byName.get("ZBAR"), { executions: 7, used: true });
   assert.deepEqual(byName.get("ZBAZ"), { executions: 0, used: false });
-  assert.throws(() => parseUsage("PROG,ZFOO\n", "usage.csv"), /expected type,name,executions/);
+  assert.throws(() => parseUsage("PROG,ZFOO\n", "usage.csv"), /no header row found and the line has 2 columns/);
 });
 
 test("reports: HTML escapes source text, CSV quotes it", () => {
-  const { warnings, ...result } = analyze(
+  const result = analyze(
     [{ filename: "zrep.prog.abap", raw: `REPORT zrep.\nSELECT * FROM konv INTO TABLE lt_konv WHERE kschl = '<b>"x",y'.\n` }],
     { input: "/src/<repo>" },
   );
-  const html = renderHtml(result, warnings);
+  const html = renderHtml(result);
   assert.ok(html.includes("&lt;b&gt;&quot;x&quot;,y"));
   assert.ok(!html.includes("<b>\"x\""));
   assert.ok(html.includes("/src/&lt;repo&gt;"));

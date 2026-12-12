@@ -1,11 +1,15 @@
 import type { AnalysisResult } from "../model.js";
 
 function cell(value: string | number | undefined): string {
-  const text = value === undefined ? "" : String(value);
-  return /[",\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+  if (typeof value === "number") return String(value);
+  let text = value ?? "";
+  // A spreadsheet runs a cell that starts with one of these as a formula. File
+  // names and source text come from the scanned system, so they are not trusted.
+  if (/^[=+\-@\t\r]/.test(text)) text = `'${text}`;
+  return /[",;\n\r]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
 }
 
-/** One row per finding. Opens directly in Excel. */
+/** One row per finding, comma separated. */
 export function renderCsv(result: AnalysisResult): string {
   const header = ["object_type", "object_name", "used", "executions", "used_via", "rule", "severity", "confidence", "target", "sap_note", "file", "line", "message", "code"];
   const rows = [header.join(",")];

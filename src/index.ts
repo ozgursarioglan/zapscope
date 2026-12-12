@@ -1,5 +1,5 @@
 export { analyze, type AnalyzeOptions, type SourceFile } from "./analyze.js";
-export { DEFAULT_EFFORT, mergeEffortConfig, type EffortConfig } from "./effort.js";
+export { DEFAULT_EFFORT, effortWeights, mergeEffortConfig, type EffortConfig } from "./effort.js";
 export type * from "./model.js";
 export { renderCsv } from "./report/csv.js";
 export { renderHtml } from "./report/html.js";

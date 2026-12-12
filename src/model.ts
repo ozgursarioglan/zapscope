@@ -33,6 +33,8 @@ export interface ObjectUsage {
   used: boolean;
   /** For an include with no runs of its own: the programs that include it and did run. */
   via?: string[];
+  /** Set when usage data cannot say anything about this kind of object. `used` is false then. */
+  unmeasured?: string;
 }
 
 export interface ObjectResult {
@@ -53,12 +55,30 @@ export interface UsageData {
   source?: string;
   /** Length of the collection window. Short windows miss period-end programs. */
   windowDays?: number;
+  /** Data rows read from the file. */
+  rows: number;
   executions: Map<string, number>;
 }
 
+/** A source file that was found but not analysed, and why. */
+export interface SkippedFile {
+  file: string;
+  reason: string;
+}
+
+/** found = analysed + skipped. Nothing is dropped without appearing in `skippedFiles`. */
+export interface FileAccounting {
+  found: number;
+  analysed: number;
+  skipped: number;
+}
+
 export interface Summary {
+  files: FileAccounting;
   objects: number;
   objectsWithFindings: number;
+  /** Objects with at least one finding that carries hours. */
+  objectsWithEffort: number;
   lines: number;
   statements: number;
   unparsedStatements: number;
@@ -70,11 +90,36 @@ export interface Summary {
   usage?: {
     source?: string;
     windowDays?: number;
+    /** Data rows read from the usage file. */
+    rows: number;
+    /** Distinct type and name pairs in the usage file. */
+    keys: number;
+    /** Of those, how many name an object in this scan. */
+    matchedKeys: number;
+    /** Unmatched pairs whose name looks like custom code (Z, Y or a namespace). */
+    unmatchedCustomKeys: number;
+    /** A sample of them, for checking the name format. */
+    unmatchedExamples: string[];
+    /** False when nothing matched: the usage file is then ignored and the counts below are zero. */
+    split: boolean;
     usedObjects: number;
     unusedObjects: number;
+    /** Objects usage data cannot measure, such as interfaces. */
+    unmeasuredObjects: number;
     effortUsed: EffortRange;
     effortUnused: EffortRange;
+    effortUnmeasured: EffortRange;
   };
+}
+
+/** The weights the hours were computed with. `maxStatements: null` means no upper limit. */
+export interface EffortWeights {
+  hoursPerFinding: Record<Severity, number>;
+  hoursByRule: Record<string, Partial<Record<Severity, number>>>;
+  repeatFactor: number;
+  objectOverheadHours: number;
+  sizeFactors: { maxStatements: number | null; factor: number }[];
+  range: { low: number; high: number };
 }
 
 export interface AnalysisResult {
@@ -84,7 +129,15 @@ export interface AnalysisResult {
     parserVersion: string;
     generatedAt: string;
     input: string;
+    /** Number of entries the table and transaction rules check against. */
+    catalog: { tables: number; transactions: number };
+    effort: EffortWeights;
+    /** True when no `--config` values changed the built-in weights. */
+    effortIsDefault: boolean;
   };
   summary: Summary;
   objects: ObjectResult[];
+  skippedFiles: SkippedFile[];
+  /** Things the reader must know before using any number in the report. */
+  warnings: string[];
 }

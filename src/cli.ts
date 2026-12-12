@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
-import { join, relative, resolve } from "node:path";
+import { basename, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { analyze, type SourceFile } from "./analyze.js";
-import { mergeEffortConfig, type EffortConfig } from "./effort.js";
-import type { EffortRange } from "./model.js";
+import { mergeEffortConfig } from "./effort.js";
+import type { EffortRange, SkippedFile } from "./model.js";
 import { renderCsv } from "./report/csv.js";
 import { renderHtml } from "./report/html.js";
 import { parseUsage } from "./usage.js";
@@ -12,8 +12,9 @@ import { TOOL_NAME, TOOL_VERSION } from "./version.js";
 
 const HELP = `${TOOL_NAME} ${TOOL_VERSION}
 
-Scans ABAP custom code for changes needed before a move to S/4HANA and
-estimates the effort.
+Scans ABAP custom code for a known set of changes that a move to S/4HANA
+requires, and prices fixing the flagged lines. Prototype: read the limits in
+the report before using any number from it.
 
 Usage:
   ${TOOL_NAME} <source-dir> [options]
@@ -21,22 +22,52 @@ Usage:
   <source-dir>      Folder with ABAP source in abapGit layout (*.abap), searched recursively.
 
 Options:
-  --usage <file>    Usage data (JSON or CSV: type,name,executions).
+  --usage <file>    Usage data (JSON, or CSV with the columns type,name,executions).
   --config <file>   JSON file overriding the effort weights.
   --out <dir>       Where to write the report. Default: ./${TOOL_NAME}-report
+  --version         Show the version.
   --help            Show this text.
 `;
 
 const SKIP_DIRS = new Set(["node_modules", ".git"]);
 
-function collect(dir: string, root: string, out: SourceFile[]): void {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+/** A problem with what the user passed in. Reported in one line, without a stack trace. */
+class InputError extends Error {}
+
+function describe(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
+}
+
+function collect(dir: string, root: string, files: SourceFile[], skipped: SkippedFile[]): void {
+  for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) {
-      if (!SKIP_DIRS.has(entry.name)) collect(path, root, out);
-    } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".abap")) {
-      out.push({ filename: relative(root, path), raw: readFileSync(path, "utf8") });
+    const shown = relative(root, path);
+    const isAbap = entry.name.toLowerCase().endsWith(".abap");
+    if (entry.isSymbolicLink()) {
+      // Following links can leave the folder or loop. Say so instead of dropping what is behind them.
+      if (isAbap || statSync(path, { throwIfNoEntry: false })?.isDirectory()) skipped.push({ file: shown, reason: "symbolic link, not followed" });
+    } else if (entry.isDirectory()) {
+      if (SKIP_DIRS.has(entry.name)) continue;
+      try {
+        collect(path, root, files, skipped);
+      } catch (error) {
+        skipped.push({ file: shown, reason: `folder could not be read: ${describe(error)}` });
+      }
+    } else if (entry.isFile() && isAbap) {
+      try {
+        files.push({ filename: shown, raw: readFileSync(path, "utf8") });
+      } catch (error) {
+        skipped.push({ file: shown, reason: `could not be read: ${describe(error)}` });
+      }
     }
+  }
+}
+
+function readInput(path: string, what: string): string {
+  try {
+    return readFileSync(path, "utf8");
+  } catch (error) {
+    throw new InputError(`Cannot read the ${what} ${path}: ${describe(error)}`);
   }
 }
 
@@ -45,59 +76,95 @@ function range(effort: EffortRange): string {
 }
 
 function main(): number {
-  const { values, positionals } = parseArgs({
-    allowPositionals: true,
-    options: {
-      usage: { type: "string" },
-      config: { type: "string" },
-      out: { type: "string" },
-      help: { type: "boolean", short: "h" },
-    },
-  });
+  let parsed;
+  try {
+    parsed = parseArgs({
+      allowPositionals: true,
+      options: {
+        usage: { type: "string" },
+        config: { type: "string" },
+        out: { type: "string" },
+        version: { type: "boolean" },
+        help: { type: "boolean", short: "h" },
+      },
+    });
+  } catch (error) {
+    throw new InputError(`${describe(error)}\nRun ${TOOL_NAME} --help for the options.`);
+  }
+  const { values, positionals } = parsed;
 
+  if (values.version) {
+    process.stdout.write(`${TOOL_NAME} ${TOOL_VERSION}\n`);
+    return 0;
+  }
   if (values.help || positionals.length !== 1) {
     process.stdout.write(HELP);
     return values.help ? 0 : 2;
   }
 
   const source = resolve(positionals[0] as string);
-  if (!statSync(source, { throwIfNoEntry: false })?.isDirectory()) {
-    process.stderr.write(`Not a directory: ${source}\n`);
-    return 2;
+  if (!statSync(source, { throwIfNoEntry: false })?.isDirectory()) throw new InputError(`Not a directory: ${source}`);
+
+  // Read the usage and config files first: a mistake in them should stop the run before the long part.
+  let usage;
+  let effort;
+  try {
+    usage = values.usage ? parseUsage(readInput(values.usage, "usage file"), values.usage) : undefined;
+    if (values.config) {
+      let json: unknown;
+      try {
+        json = JSON.parse(readInput(values.config, "config file"));
+      } catch (error) {
+        if (error instanceof InputError) throw error;
+        throw new Error(`Effort config ${values.config}: not valid JSON (${describe(error)})`);
+      }
+      effort = mergeEffortConfig(json);
+    }
+  } catch (error) {
+    throw new InputError(describe(error));
   }
 
   const files: SourceFile[] = [];
-  collect(source, source, files);
-  if (files.length === 0) {
-    process.stderr.write(`No .abap files found under ${source}\n`);
-    return 2;
-  }
+  const skipped: SkippedFile[] = [];
+  collect(source, source, files, skipped);
+  if (files.length === 0) throw new InputError(`No .abap files found under ${source}`);
 
-  const usage = values.usage ? parseUsage(readFileSync(values.usage, "utf8"), values.usage) : undefined;
-  const effort = mergeEffortConfig(values.config ? (JSON.parse(readFileSync(values.config, "utf8")) as Partial<EffortConfig>) : undefined);
-
-  const { warnings, ...result } = analyze(files, { usage, effort, input: source });
+  // The folder name only: the report is shared, and the full path says who ran it and where.
+  const result = analyze(files, { usage, effort, input: basename(source), skipped });
 
   const outDir = resolve(values.out ?? `${TOOL_NAME}-report`);
-  mkdirSync(outDir, { recursive: true });
-  writeFileSync(join(outDir, "report.html"), renderHtml(result, warnings));
-  writeFileSync(join(outDir, "report.json"), JSON.stringify({ ...result, warnings }, null, 2));
-  writeFileSync(join(outDir, "findings.csv"), renderCsv(result));
+  try {
+    mkdirSync(outDir, { recursive: true });
+    writeFileSync(join(outDir, "report.html"), renderHtml(result));
+    writeFileSync(join(outDir, "report.json"), JSON.stringify(result, null, 2));
+    writeFileSync(join(outDir, "findings.csv"), renderCsv(result));
+  } catch (error) {
+    throw new InputError(`Cannot write the report to ${outDir}: ${describe(error)}`);
+  }
 
   const s = result.summary;
   const lines = [
-    `${s.objects} objects, ${s.lines} lines, ${files.length} files`,
+    `${s.files.found} source files found: ${s.files.analysed} analysed, ${s.files.skipped} not analysed`,
+    `${s.objects} objects, ${s.lines} lines`,
     `${s.findings} findings in ${s.objectsWithFindings} objects: ${s.bySeverity.high} high, ${s.bySeverity.medium} medium, ${s.bySeverity.low} low, ${s.bySeverity.info} info`,
-    `Estimated effort, all code: ${range(s.effortAll)}`,
+    `Code-fix effort for the flagged lines, all scanned code: ${range(s.effortAll)}`,
+    `  Lower bound, not a project estimate: a catalog of ${result.meta.catalog.tables} tables and ${result.meta.catalog.transactions} transaction codes, no testing or redesign.`,
   ];
-  if (s.usage) {
-    lines.push(`Estimated effort, code seen running: ${range(s.usage.effortUsed)} (${s.usage.usedObjects} of ${s.objects} objects)`);
+  if (s.usage?.split) {
+    lines.push(`Code-fix effort, code seen running: ${range(s.usage.effortUsed)} (${s.usage.usedObjects} of ${s.objects} objects)`);
+    lines.push(`  Usage file: ${s.usage.rows} rows, ${s.usage.matchedKeys} of ${s.usage.keys} names match a scanned object.`);
   }
   if (s.unparsedStatements > 0) lines.push(`${s.unparsedStatements} of ${s.statements} statements could not be parsed`);
-  if (warnings.length > 0) lines.push(`${warnings.length} files skipped, see the report`);
   lines.push(`Report: ${join(outDir, "report.html")}`);
   process.stdout.write(`${lines.join("\n")}\n`);
+  for (const warning of result.warnings) process.stderr.write(`WARNING: ${warning}\n`);
   return 0;
 }
 
-process.exitCode = main();
+try {
+  process.exitCode = main();
+} catch (error) {
+  if (!(error instanceof InputError)) throw error;
+  process.stderr.write(`${TOOL_NAME}: ${error.message}\n`);
+  process.exitCode = 2;
+}
