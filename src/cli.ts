@@ -22,7 +22,9 @@ Usage:
   <source-dir>      Folder with ABAP source in abapGit layout (*.abap), searched recursively.
 
 Options:
-  --usage <file>    Usage data (JSON, or CSV with the columns type,name,executions).
+  --usage <file>    Usage data: an SCMON or SUSG list saved as text, a CSV with the
+                    columns type,name,executions, or JSON.
+  --usage-days <n>  How many days the usage data covers, when the file does not say.
   --config <file>   JSON file overriding the effort weights.
   --out <dir>       Where to write the report. Default: ./${TOOL_NAME}-report
   --version         Show the version.
@@ -38,7 +40,14 @@ function describe(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function collect(dir: string, root: string, files: SourceFile[], skipped: SkippedFile[]): void {
+/** abapGit writes a transaction as `<code>.tran.xml`; the program it starts is in PGMNA. */
+function transactionOf(xml: string): [string, string] | undefined {
+  const code = /<TCODE>([^<]+)<\/TCODE>/.exec(xml)?.[1]?.trim().toUpperCase();
+  const program = /<PGMNA>([^<]+)<\/PGMNA>/.exec(xml)?.[1]?.trim().toUpperCase();
+  return code && program ? [code, program] : undefined;
+}
+
+function collect(dir: string, root: string, files: SourceFile[], skipped: SkippedFile[], transactions: Map<string, string>): void {
   for (const entry of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
     const path = join(dir, entry.name);
     const shown = relative(root, path);
@@ -49,7 +58,7 @@ function collect(dir: string, root: string, files: SourceFile[], skipped: Skippe
     } else if (entry.isDirectory()) {
       if (SKIP_DIRS.has(entry.name)) continue;
       try {
-        collect(path, root, files, skipped);
+        collect(path, root, files, skipped, transactions);
       } catch (error) {
         skipped.push({ file: shown, reason: `folder could not be read: ${describe(error)}` });
       }
@@ -58,6 +67,14 @@ function collect(dir: string, root: string, files: SourceFile[], skipped: Skippe
         files.push({ filename: shown, raw: readFileSync(path, "utf8") });
       } catch (error) {
         skipped.push({ file: shown, reason: `could not be read: ${describe(error)}` });
+      }
+    } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".tran.xml")) {
+      // Only used to tie usage rows that name a transaction to its program. Not source, so not counted as a file.
+      try {
+        const found = transactionOf(readFileSync(path, "utf8"));
+        if (found) transactions.set(found[0], found[1]);
+      } catch {
+        // Without the definition the transaction stays unmatched, which the report states.
       }
     }
   }
@@ -82,6 +99,7 @@ function main(): number {
       allowPositionals: true,
       options: {
         usage: { type: "string" },
+        "usage-days": { type: "string" },
         config: { type: "string" },
         out: { type: "string" },
         version: { type: "boolean" },
@@ -110,6 +128,12 @@ function main(): number {
   let effort;
   try {
     usage = values.usage ? parseUsage(readInput(values.usage, "usage file"), values.usage) : undefined;
+    const days = values["usage-days"];
+    if (days !== undefined) {
+      if (!usage) throw new Error("--usage-days needs --usage");
+      if (!/^[1-9]\d*$/.test(days)) throw new Error(`--usage-days: expected a whole number of days above 0, got "${days}"`);
+      usage.windowDays = Number(days);
+    }
     if (values.config) {
       let json: unknown;
       try {
@@ -126,11 +150,12 @@ function main(): number {
 
   const files: SourceFile[] = [];
   const skipped: SkippedFile[] = [];
-  collect(source, source, files, skipped);
+  const transactions = new Map<string, string>();
+  collect(source, source, files, skipped, transactions);
   if (files.length === 0) throw new InputError(`No .abap files found under ${source}`);
 
   // The folder name only: the report is shared, and the full path says who ran it and where.
-  const result = analyze(files, { usage, effort, input: basename(source), skipped });
+  const result = analyze(files, { usage, effort, input: basename(source), skipped, transactions });
 
   const outDir = resolve(values.out ?? `${TOOL_NAME}-report`);
   try {

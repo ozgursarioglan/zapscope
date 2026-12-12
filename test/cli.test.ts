@@ -66,10 +66,10 @@ test("cli: bad input stops the run with one line and no report", (t) => {
   assert.equal(result.status, 2);
   assert.match(result.stderr, /not valid JSON/);
 
-  writeFileSync(usage, 'PROG,ZMAIN,"1,234"\n');
+  writeFileSync(usage, "PROG,ZMAIN,12x4\n");
   result = run([source, "--usage", usage, "--out", out]);
   assert.equal(result.status, 2);
-  assert.match(result.stderr, /line 1: execution count "1,234" is not a whole number/);
+  assert.match(result.stderr, /line 1: execution count "12x4" is not a whole number/);
 
   for (const args of [[source, "--usage", join(root, "missing.csv")], [source, "--bogus"], [join(root, "missing-dir")]]) {
     result = run([...args, "--out", out]);

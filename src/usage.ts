@@ -1,4 +1,5 @@
 import type { UsageData } from "./model.js";
+import { dataLines, detectDelimiter, findHeader, heading, splitRows } from "./table.js";
 
 /**
  * Usage data says how often each object ran in production.
@@ -10,6 +11,11 @@ import type { UsageData } from "./model.js";
  * CSV with a header row naming the columns (any order, extra columns ignored):
  *   type,name,executions
  *   PROG,ZFOO,12
+ *
+ * The header may also use the column names of SCMON and SUSG (OBJECT or
+ * OBJ_TYPE, OBJ_NAME, PROGNAME, COUNTER), and the file may be the text export
+ * of an ALV list. Which object a name stands for is worked out in
+ * `usage-match.ts`, because that needs the scanned code.
  *
  * CSV without a header: exactly the columns type,name,executions. `type` may be empty.
  *
@@ -31,9 +37,10 @@ export function usageKey(type: string | undefined, name: string): string {
   return `${type ? type.trim().toUpperCase() : "*"}:${name.trim().toUpperCase()}`;
 }
 
-function add(map: Map<string, number>, type: string | undefined, name: string, executions: number): void {
+function add(map: Map<string, number>, type: string | undefined, name: string, executions: number): string {
   const k = usageKey(type, name);
   map.set(k, (map.get(k) ?? 0) + executions);
+  return k;
 }
 
 function parseJson(text: string): UsageData {
@@ -62,119 +69,84 @@ function parseJson(text: string): UsageData {
     }
     add(executions, entry.type === "" ? undefined : entry.type, entry.name, entry.executions);
   });
-  return { source, windowDays, rows: objects.length, executions };
+  return { source, windowDays, rows: objects.length, executions, programs: new Map() };
 }
 
-const DELIMITERS = [";", "\t", "|", ","] as const;
-
+/** Column headings as `heading()` reduces them. SCMON and SUSG name the columns OBJECT or OBJ_TYPE, OBJ_NAME, PROGNAME and COUNTER. */
 const COLUMN_NAMES = {
-  type: ["type", "object", "objtype", "obj_type", "object_type"],
-  name: ["name", "obj_name", "objname", "object_name"],
-  executions: ["executions", "counter", "count", "runs", "calls"],
+  type: ["type", "object", "objtype", "objecttype", "objtyp", "objecttyp"],
+  name: ["name", "objname", "objectname"],
+  program: ["progname", "program", "programname", "mainprogram"],
+  executions: ["executions", "counter", "count", "runs", "calls", "execcount", "executioncount", "numberofexecutions"],
 } as const;
 
-/** Splits one CSV line. Quoted cells may contain the delimiter; `""` is a quote. */
-function splitLine(line: string, delimiter: string): string[] {
-  const cells: string[] = [];
-  let cell = "";
-  let quoted = false;
-  for (let i = 0; i < line.length; i++) {
-    const char = line[i];
-    if (quoted) {
-      if (char === '"' && line[i + 1] === '"') {
-        cell += '"';
-        i++;
-      } else if (char === '"') {
-        quoted = false;
-      } else {
-        cell += char;
-      }
-    } else if (char === '"' && cell.trim() === "") {
-      cell = "";
-      quoted = true;
-    } else if (char === delimiter) {
-      cells.push(cell.trim());
-      cell = "";
-    } else {
-      cell += char;
-    }
-  }
-  if (quoted) throw new Error("a quoted cell is never closed");
-  cells.push(cell.trim());
-  return cells;
-}
-
-/** The delimiter that splits the first line into the most cells. Ties go to the earlier entry of DELIMITERS. */
-function detectDelimiter(firstLine: string): string {
-  let best: string = ",";
-  let most = 0;
-  for (const delimiter of DELIMITERS) {
-    let cells = 0;
-    try {
-      cells = splitLine(firstLine, delimiter).length;
-    } catch {
-      // A broken quote: still pick this delimiter if it is the one in use, so the error names the right problem.
-      cells = firstLine.split(delimiter).length;
-    }
-    if (cells > most) {
-      best = delimiter;
-      most = cells;
-    }
-  }
-  return best;
-}
-
+/**
+ * A whole number. Thousands separators are accepted when every group has
+ * exactly three digits: an execution count has no decimals, so `1,234` and
+ * `1.234` can only mean 1234.
+ */
 function count(text: string, line: number): number {
-  if (!/^\d+$/.test(text)) {
-    const hint = /^\d{1,3}([.,' ]\d{3})+$/.test(text) ? " (remove the thousands separators)" : "";
-    throw new Error(`line ${line}: execution count "${text}" is not a whole number${hint}`);
-  }
-  return Number(text);
+  if (/^\d+$/.test(text)) return Number(text);
+  const grouped = /^\d{1,3}(?:([.,'  ])\d{3})(?:\1\d{3})*$/.test(text);
+  if (grouped) return Number(text.replace(/\D/g, ""));
+  throw new Error(`line ${line}: execution count "${text}" is not a whole number`);
 }
 
 function parseCsv(text: string): UsageData {
-  const lines = text.split(/\r\n|\n|\r/).map((line, index) => ({ line, number: index + 1 })).filter(({ line }) => line.trim() !== "");
+  const lines = dataLines(text);
   const first = lines[0];
   if (!first) throw new Error("the file is empty");
-  const delimiter = detectDelimiter(first.line);
-  const split = (entry: { line: string; number: number }): string[] => {
-    try {
-      return splitLine(entry.line, delimiter);
-    } catch (error) {
-      throw new Error(`line ${entry.number}: ${error instanceof Error ? error.message : String(error)}`);
-    }
-  };
 
-  const head = split(first).map((cell) => cell.toLowerCase());
-  const find = (names: readonly string[]) => head.findIndex((cell) => names.includes(cell));
-  let columns = { type: find(COLUMN_NAMES.type), name: find(COLUMN_NAMES.name), executions: find(COLUMN_NAMES.executions) };
-  let rows = lines.slice(1);
+  const named = (cells: readonly string[], names: readonly string[]) => cells.findIndex((cell) => names.includes(cell));
+  // A usage list needs a count and something that names the code.
+  const header = findHeader(
+    lines,
+    (cells) => named(cells, COLUMN_NAMES.executions) !== -1 && (named(cells, COLUMN_NAMES.name) !== -1 || named(cells, COLUMN_NAMES.program) !== -1),
+  );
 
-  if (columns.name === -1 && columns.executions === -1) {
+  let columns: { type: number; name: number; program: number; executions: number };
+  let rows;
+  if (header) {
+    columns = {
+      type: named(header.cells, COLUMN_NAMES.type),
+      name: named(header.cells, COLUMN_NAMES.name),
+      program: named(header.cells, COLUMN_NAMES.program),
+      executions: named(header.cells, COLUMN_NAMES.executions),
+    };
+    // A printed list repeats its header on every page.
+    rows = splitRows(lines.slice(header.index + 1), header.delimiter).filter((row) => row.cells.map(heading).join("|") !== header.cells.join("|"));
+  } else {
     // No header. Only the documented three-column layout is accepted, so that a
     // different export format is rejected and not read with the wrong columns.
-    if (head.length !== 3) {
+    const delimiter = detectDelimiter(first.text);
+    const width = splitRows([first], delimiter)[0]?.cells.length ?? 0;
+    const partial = findHeader(lines, (cells) => named(cells, COLUMN_NAMES.executions) !== -1 || named(cells, COLUMN_NAMES.name) !== -1);
+    if (partial) {
+      throw new Error(`line ${partial.number}: the header needs a name column (${COLUMN_NAMES.name.join(", ")}) and a count column (${COLUMN_NAMES.executions.join(", ")})`);
+    }
+    if (width !== 3) {
       throw new Error(
-        `line ${first.number}: no header row found and the line has ${head.length} columns. ` +
+        `line ${first.number}: no header row found and the line has ${width} columns. ` +
           `Add a header naming the columns (type, name, executions) or use exactly three columns in that order.`,
       );
     }
-    columns = { type: 0, name: 1, executions: 2 };
-    rows = lines;
-  } else if (columns.name === -1 || columns.executions === -1) {
-    throw new Error(`line ${first.number}: the header needs a name column (${COLUMN_NAMES.name.join(", ")}) and a count column (${COLUMN_NAMES.executions.join(", ")})`);
+    columns = { type: 0, name: 1, program: -1, executions: 2 };
+    rows = splitRows(lines, delimiter);
   }
 
   const executions = new Map<string, number>();
-  for (const entry of rows) {
-    const cells = split(entry);
-    const name = cells[columns.name] ?? "";
-    if (name === "") throw new Error(`line ${entry.number}: no object name`);
-    const type = columns.type === -1 ? "" : (cells[columns.type] ?? "");
-    add(executions, type === "" ? undefined : type, name, count(cells[columns.executions] ?? "", entry.number));
+  const programs = new Map<string, string>();
+  for (const row of rows) {
+    const program = columns.program === -1 ? "" : (row.cells[columns.program] ?? "");
+    // SUSG lists the program that ran next to the object it belongs to. Without an object, the program is the name.
+    const name = (columns.name === -1 ? "" : (row.cells[columns.name] ?? "")) || program;
+    if (name === "") throw new Error(`line ${row.number}: no object name`);
+    const type = columns.type === -1 ? "" : (row.cells[columns.type] ?? "");
+    const key = add(executions, type === "" ? undefined : type, name, count(row.cells[columns.executions] ?? "", row.number));
+    if (program !== "" && !programs.has(key)) programs.set(key, program.toUpperCase());
   }
   if (rows.length === 0) throw new Error("the file has a header but no data rows");
-  return { rows: rows.length, executions };
+  return { rows: rows.length, executions, programs };
 }
 
 export function executionsOf(usage: UsageData, type: string, name: string): number {

@@ -57,7 +57,7 @@ function severityList(obj: ObjectResult): string {
 function usageCell(obj: ObjectResult): string {
   if (!obj.usage) return "";
   if (obj.usage.via) return `via ${esc(obj.usage.via.slice(0, 2).join(", "))}${obj.usage.via.length > 2 ? ` and ${obj.usage.via.length - 2} more` : ""}`;
-  if (obj.usage.unmeasured) return '<span class="muted">not measurable</span>';
+  if (obj.usage.unmeasured) return `<span class="muted" title="${esc(obj.usage.unmeasured)}">not measurable</span>`;
   return obj.usage.used ? plural(obj.usage.executions, "run") : '<span class="muted">not seen</span>';
 }
 
@@ -208,7 +208,7 @@ function effortSection(result: AnalysisResult): string {
     rows.push({ label: "Code seen running", range: usage.effortUsed, note: plural(usage.usedObjects, "object") });
     rows.push({ label: "Code not seen in the usage data", range: usage.effortUnused, note: `${plural(usage.unusedObjects, "object")}. Not seen is not proof that the code is unused.` });
     if (usage.unmeasuredObjects > 0) {
-      rows.push({ label: "Code that usage data cannot measure", range: usage.effortUnmeasured, note: `${plural(usage.unmeasuredObjects, "object")}: Smart Forms, enhancements, interfaces` });
+      rows.push({ label: "Code that usage data cannot measure", range: usage.effortUnmeasured, note: `${plural(usage.unmeasuredObjects, "object")}: Smart Forms, enhancements, interfaces, includes whose program is not in the export` });
     }
   }
   const max = niceMax(Math.max(...rows.map((row) => row.range.high)));
@@ -234,9 +234,13 @@ function effortSection(result: AnalysisResult): string {
             .map((e) => `<code>${esc(e)}</code>`)
             .join(", ")}.`
         : "";
+    const indirect = Object.entries(usage.matchedBy)
+      .filter(([kind]) => kind !== "object")
+      .map(([kind, count]) => `${n(count)} by ${esc(kind)}`);
+    const how = indirect.length > 0 ? ` Names tied to an object indirectly: ${indirect.join(", ")}.` : "";
     usageNote = `<p class="muted">Usage data: ${esc(usage.source ?? "source not stated")}, ${
       usage.windowDays === undefined ? "window length not stated" : `${esc(usage.windowDays)} days`
-    }. ${n(usage.rows)} rows read, ${n(usage.keys)} distinct names, ${n(usage.matchedKeys)} of them match a scanned object, ${n(usage.unmatchedCustomKeys)} custom names match nothing.${examples}</p>`;
+    }. ${n(usage.rows)} rows read, ${n(usage.keys)} distinct names, ${n(usage.matchedKeys)} of them match a scanned object, ${n(usage.unmatchedCustomKeys)} custom names match nothing.${how}${examples}</p>`;
   }
   return `<section><h2>Code-fix effort for the flagged lines</h2>
 <p>A <strong>lower bound</strong>, not a project estimate. It prices fixing and unit-testing the lines flagged below, found with a catalog of ${catalogSize(result)}. SAP's own checks cover far more.</p>

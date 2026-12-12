@@ -63,7 +63,10 @@ export interface UsageData {
   windowDays?: number;
   /** Data rows read from the file. */
   rows: number;
+  /** Runs per name as the file states it, keyed by `usageKey(type, name)`. */
   executions: Map<string, number>;
+  /** For the same keys: the main program the file lists next to the name, when it has such a column. */
+  programs: Map<string, string>;
 }
 
 /** A source file that was found but not analysed, and why. */
@@ -106,6 +109,8 @@ export interface Summary {
     unmatchedCustomKeys: number;
     /** A sample of them, for checking the name format. */
     unmatchedExamples: string[];
+    /** How the matching names were tied to an object: by object name, main program, class pool, function module, transaction ... */
+    matchedBy: Record<string, number>;
     /** False when nothing matched: the usage file is then ignored and the counts below are zero. */
     split: boolean;
     usedObjects: number;

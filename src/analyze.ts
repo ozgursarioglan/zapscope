@@ -7,7 +7,7 @@ import { addEffort, DEFAULT_EFFORT, effortWeights, estimateObject, isDefaultEffo
 import type { AnalysisResult, EffortRange, Finding, ObjectResult, Severity, SkippedFile, Summary, UsageData } from "./model.js";
 import { RULES } from "./rules/index.js";
 import { literalContext } from "./rules/literals.js";
-import { executionsOf, usageKey } from "./usage.js";
+import { matchUsage, objectKey, type ObjectIndex, type UsageMatch } from "./usage-match.js";
 import { TOOL_NAME, TOOL_VERSION } from "./version.js";
 
 export interface SourceFile {
@@ -24,6 +24,8 @@ export interface AnalyzeOptions {
   now?: Date;
   /** Files the caller found but could not hand over (unreadable, symbolic links). They are counted and listed. */
   skipped?: readonly SkippedFile[];
+  /** Transaction code → the program it starts, both upper case. Lets usage rows that name a transaction be matched. */
+  transactions?: ReadonlyMap<string, string>;
 }
 
 const SNIPPET_LENGTH = 160;
@@ -33,8 +35,6 @@ const FULL_YEAR_WINDOW_DAYS = 396;
 
 /** Below this share of matching custom names, the usage file probably uses another name format. */
 const LOW_MATCH_RATE = 0.5;
-
-const UNMATCHED_EXAMPLES = 20;
 
 /** abapGit object types whose `.abap` files the parser builds into objects itself. */
 const NATIVE_TYPES = new Set(["prog", "clas", "intf", "fugr", "type"]);
@@ -99,11 +99,17 @@ interface Analyzed {
   result: ObjectResult;
   /** Names of the programs this object pulls in with INCLUDE, upper case. */
   includes: Set<string>;
+  /** Function modules defined in the object, upper case. */
+  functionModules: string[];
+  /** True when the code starts with REPORT, PROGRAM or FUNCTION-POOL, so it can run on its own. */
+  standalone: boolean;
 }
 
 function analyzeUnit(unit: Unit, effort: EffortConfig): Analyzed {
   const findings: Finding[] = [];
   const includes = new Set<string>();
+  const functionModules: string[] = [];
+  let standalone = false;
   const files: string[] = [];
   let lines = 0;
   let statements = 0;
@@ -120,9 +126,15 @@ function analyzeUnit(unit: Unit, effort: EffortConfig): Analyzed {
       if (!isCode(st)) continue;
       statements++;
       if (st.get() instanceof abaplint.Unknown) unparsedStatements++;
-      if (st.get() instanceof abaplint.Statements.Include) {
+      const kind = st.get();
+      if (kind instanceof abaplint.Statements.Include) {
         const name = st.findFirstExpression(abaplint.Expressions.IncludeName)?.concatTokens();
         if (name) includes.add(name.toUpperCase());
+      } else if (kind instanceof abaplint.Statements.FunctionModule) {
+        const name = /^FUNCTION\s+(\S+?)\.?$/i.exec(st.concatTokens())?.[1];
+        if (name) functionModules.push(name.toUpperCase());
+      } else if (kind instanceof abaplint.Statements.Report || kind instanceof abaplint.Statements.Program || kind instanceof abaplint.Statements.FunctionPool) {
+        standalone = true;
       }
     }
     for (const rule of RULES) {
@@ -158,7 +170,7 @@ function analyzeUnit(unit: Unit, effort: EffortConfig): Analyzed {
     findings,
     effort: estimateObject(findings, statements, effort),
   };
-  return { result, includes };
+  return { result, includes, functionModules, standalone };
 }
 
 function catalogSize(): AnalysisResult["meta"]["catalog"] {
@@ -179,12 +191,32 @@ function compare(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** What matching usage names needs to know about the scanned code. */
+function objectIndex(analyzed: readonly Analyzed[], transactions: ReadonlyMap<string, string> | undefined): ObjectIndex {
+  const objects = new Set<string>();
+  const types = new Map<string, string[]>();
+  const groups = new Map<string, string>();
+  for (const { result, functionModules } of analyzed) {
+    objects.add(objectKey(result.type, result.name));
+    const list = types.get(result.name) ?? [];
+    list.push(result.type);
+    types.set(result.name, list);
+    if (result.type === "FUGR") for (const name of functionModules) groups.set(name, result.name);
+  }
+  return {
+    has: (type, name) => objects.has(objectKey(type, name)),
+    typesOf: (name) => types.get(name) ?? [],
+    functionGroupOf: (name) => groups.get(name),
+    programOf: (code) => transactions?.get(code),
+  };
+}
+
 /**
  * Usage is recorded for the program that ran, not for the includes it is built
  * from. An include counts as used when any program that includes it, directly
  * or through other includes, was seen running.
  */
-function applyUsage(analyzed: readonly Analyzed[], usage: UsageData): void {
+function applyUsage(analyzed: readonly Analyzed[], match: UsageMatch): void {
   const includers = new Map<string, ObjectResult[]>();
   for (const { result, includes } of analyzed) {
     for (const name of includes) {
@@ -194,9 +226,9 @@ function applyUsage(analyzed: readonly Analyzed[], usage: UsageData): void {
     }
   }
   const direct = new Map<ObjectResult, number>();
-  for (const { result } of analyzed) direct.set(result, executionsOf(usage, result.type, result.name));
+  for (const { result } of analyzed) direct.set(result, match.executions.get(objectKey(result.type, result.name)) ?? 0);
 
-  for (const { result } of analyzed) {
+  for (const { result, standalone } of analyzed) {
     const executions = direct.get(result) ?? 0;
     result.usage = { executions, used: executions > 0 };
     if (executions > 0) continue;
@@ -210,73 +242,31 @@ function applyUsage(analyzed: readonly Analyzed[], usage: UsageData): void {
     const via = new Set<string>();
     const visited = new Set<ObjectResult>([result]);
     const queue = [...(includers.get(result.name) ?? [])];
+    const included = queue.length > 0;
     for (let parent = queue.shift(); parent; parent = queue.shift()) {
       if (visited.has(parent)) continue;
       visited.add(parent);
       if ((direct.get(parent) ?? 0) > 0) via.add(parent.name);
       if (parent.type === "PROG") queue.push(...(includers.get(parent.name) ?? []));
     }
-    if (via.size > 0) result.usage = { executions: 0, used: true, via: [...via].sort(compare) };
-  }
-}
-
-interface UsageMatch {
-  keys: number;
-  matchedKeys: number;
-  unmatchedCustomKeys: number;
-  unmatchedExamples: string[];
-  /** Why the unmatched names probably do not match, when the pattern is recognisable. */
-  hints: string[];
-}
-
-/** Compares the names in the usage file with the objects in the scan. */
-function matchUsage(objects: readonly ObjectResult[], usage: UsageData): UsageMatch {
-  const scanned = new Set<string>();
-  for (const obj of objects) {
-    scanned.add(usageKey(obj.type, obj.name));
-    scanned.add(usageKey(undefined, obj.name));
-  }
-  let matchedKeys = 0;
-  const unmatchedCustom: string[] = [];
-  const seen = { mainProgram: 0, classPool: 0, functionModule: 0, transaction: 0 };
-  for (const key of usage.executions.keys()) {
-    if (scanned.has(key)) {
-      matchedKeys++;
-      continue;
+    if (via.size > 0) {
+      result.usage = { executions: 0, used: true, via: [...via].sort(compare) };
+    } else if (!standalone && !included) {
+      // An include runs inside another program. When that program is not in
+      // the export, such as the SAP program around a user exit, nothing in the
+      // usage data can be tied to the include.
+      result.usage.unmeasured = "an include whose including program is not in the export";
     }
-    const separator = key.indexOf(":");
-    const type = key.slice(0, separator);
-    const name = key.slice(separator + 1);
-    // Custom code: Z or Y names, a /NAMESPACE/, or the generated main program of a custom function group or module pool.
-    if (!/^(?:SAP[LM])?[ZY/]/.test(name)) continue;
-    unmatchedCustom.push(key);
-    if (/^SAP[LM]/.test(name)) seen.mainProgram++;
-    else if (/={2,}C[PU]$/.test(name)) seen.classPool++;
-    else if (type === "FUNC") seen.functionModule++;
-    else if (type === "TRAN") seen.transaction++;
   }
-  const hints: string[] = [];
-  if (seen.mainProgram > 0) hints.push(`${seen.mainProgram} are main-program names of function groups or module pools (SAPL…, SAPM…)`);
-  if (seen.classPool > 0) hints.push(`${seen.classPool} are class-pool names (…====CP)`);
-  if (seen.functionModule > 0) hints.push(`${seen.functionModule} are function modules (type FUNC)`);
-  if (seen.transaction > 0) hints.push(`${seen.transaction} are transaction codes (type TRAN)`);
-  unmatchedCustom.sort(compare);
-  return {
-    keys: usage.executions.size,
-    matchedKeys,
-    unmatchedCustomKeys: unmatchedCustom.length,
-    unmatchedExamples: unmatchedCustom.slice(0, UNMATCHED_EXAMPLES).map((key) => key.replace(/^\*:/, "").replace(":", " ")),
-    hints,
-  };
 }
 
 function usageWarnings(usage: UsageData, match: UsageMatch): string[] {
   const warnings: string[] = [];
-  const format = match.hints.length > 0 ? ` Of the unmatched custom names, ${match.hints.join("; ")}. These name formats are not mapped to objects yet.` : "";
+  const format = match.hints.length > 0 ? ` Of the unmatched custom names, ${match.hints.join("; ")}.` : "";
   if (match.matchedKeys === 0) {
     warnings.push(
       `The usage file was ignored: none of its ${match.keys} names matches a scanned object, so there is no split into code seen running and code not seen. ` +
-        `Rows must name the object as it appears in this report (type PROG, CLAS, FUGR and the object name).${format}`,
+        `Check that the usage file and the source export come from the same system.${format}`,
     );
     return warnings;
   }
@@ -284,7 +274,7 @@ function usageWarnings(usage: UsageData, match: UsageMatch): string[] {
   if (rate < LOW_MATCH_RATE) {
     warnings.push(
       `Only ${match.matchedKeys} of the ${match.matchedKeys + match.unmatchedCustomKeys} custom names in the usage file match a scanned object. ` +
-        `Code listed as not seen running may simply be named differently in the usage file.${format}`,
+        `Code listed as not seen running may simply be missing from the export or named differently in the usage file.${format}`,
     );
   } else if (format) {
     warnings.push(`${match.unmatchedCustomKeys} custom names in the usage file match no scanned object.${format}`);
@@ -349,6 +339,7 @@ function summarize(objects: readonly ObjectResult[], usage: UsageData | undefine
       matchedKeys: match.matchedKeys,
       unmatchedCustomKeys: match.unmatchedCustomKeys,
       unmatchedExamples: match.unmatchedExamples,
+      matchedBy: match.byKind,
       split,
       usedObjects,
       unusedObjects: split ? objects.length - usedObjects - unmeasuredObjects : 0,
@@ -479,9 +470,9 @@ export function analyze(files: readonly SourceFile[], options: AnalyzeOptions = 
 
   let match: UsageMatch | undefined;
   if (options.usage) {
-    match = matchUsage(objects, options.usage);
+    match = matchUsage(options.usage, objectIndex(analyzed, options.transactions));
     // A usage file in which nothing matches says nothing about this code. Splitting by it would mark everything as not running.
-    if (match.matchedKeys > 0) applyUsage(analyzed, options.usage);
+    if (match.matchedKeys > 0) applyUsage(analyzed, match);
     warnings.push(...usageWarnings(options.usage, match));
   }
   objects.sort((a, b) => b.effort.likely - a.effort.likely || compare(a.name, b.name) || compare(a.type, b.type));
