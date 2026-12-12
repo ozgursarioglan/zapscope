@@ -32,6 +32,12 @@ You get `report.html` (the page above), `findings.csv` and `report.json` in `./z
 
 The source folder is an [abapGit](https://abapgit.org) export. Add `--usage usage.csv` to split the result by what runs in production, and `--config weights.json` to use your own hours. Formats are in the [reference](docs/reference.md).
 
+## How it works
+
+<p align="center">
+  <img src="assets/architecture.png" alt="zapscope takes an ABAP source export, a built-in catalog and optional effort weights and usage data, runs five steps (collect files, parse, check the rules, price the findings, match usage) and writes report.html, findings.csv and report.json. Everything runs on your machine; exporting from the SAP system with abapGit is a separate step." width="100%">
+</p>
+
 ## What it checks
 
 | Rule | Finds |
