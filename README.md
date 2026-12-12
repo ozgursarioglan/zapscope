@@ -1,9 +1,5 @@
 # zapscope
 
-<p align="center">
-  <img src="assets/banner.png" alt="ZAP: an SAP system with so much custom Z code that it earned a new first letter" width="100%">
-</p>
-
 A "ZAP" is an SAP system with so much custom Z code that it has become its own product. zapscope scans exported ABAP for a known set of changes that a move from ECC to S/4HANA requires, and shows where they are and roughly what fixing them costs.
 
 It runs offline on files you have already exported. Nothing is sent anywhere.
