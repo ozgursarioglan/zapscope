@@ -72,8 +72,12 @@ npm test
 
 Parsing is done by [`@abaplint/core`](https://github.com/abaplint/abaplint) (MIT).
 
+## Contact
+
+Maintained by [Özgür SARIOĞLAN](https://github.com/ozgursarioglan). Bugs and questions go to the [issue tracker](https://github.com/ozgursarioglan/zapscope/issues); security reports as described in [SECURITY.md](SECURITY.md).
+
 ## License
 
-Apache-2.0. See [LICENSE](LICENSE).
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).
 
 An independent open-source project, not affiliated with or endorsed by SAP SE. SAP, ABAP and S/4HANA are trademarks of SAP SE.

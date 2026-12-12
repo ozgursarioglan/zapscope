@@ -1,8 +1,17 @@
 {
   "name": "zapscope",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Scans ABAP custom code for changes needed before a move to S/4HANA and estimates the effort.",
   "license": "Apache-2.0",
+  "author": "Özgür SARIOĞLAN (https://github.com/ozgursarioglan)",
+  "homepage": "https://github.com/ozgursarioglan/zapscope#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ozgursarioglan/zapscope.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ozgursarioglan/zapscope/issues"
+  },
   "type": "module",
   "main": "dist/src/index.js",
   "types": "dist/src/index.d.ts",
@@ -10,7 +19,9 @@
     "zapscope": "dist/src/cli.js"
   },
   "files": [
-    "dist/src"
+    "dist/src",
+    "extractor",
+    "NOTICE"
   ],
   "engines": {
     "node": ">=22"

@@ -539,7 +539,7 @@ ${typesSection(result)}
 ${objectsSection(result)}
 ${limitsSection(result)}
 ${detailSection(result)}
-<footer>Made with ${esc(meta.tool)} ${esc(meta.toolVersion)}, an independent open-source project. Not affiliated with or endorsed by SAP SE. The report contains source code excerpts: handle it like the code.</footer>
+<footer>Made with ${esc(meta.tool)} ${esc(meta.toolVersion)} (github.com/ozgursarioglan/zapscope), an independent open-source project. Not affiliated with or endorsed by SAP SE. The report contains source code excerpts: handle it like the code.</footer>
 </main></body></html>
 `;
 }
