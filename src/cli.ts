@@ -20,7 +20,8 @@ the report before using any number from it.
 Usage:
   ${TOOL_NAME} <source-dir> [options]
 
-  <source-dir>      Folder with ABAP source in abapGit layout (*.abap), searched recursively.
+  <source-dir>      Folder with ABAP source (*.abap) as abapGit or the zapscope
+                    extractor writes it, searched recursively.
 
 Options:
   --usage <file>    Usage data: an SCMON or SUSG list saved as text, a CSV with the
@@ -35,6 +36,7 @@ Options:
 `;
 
 const SKIP_DIRS = new Set(["node_modules", ".git"]);
+const TRANSACTIONS_FILE = "zapscope-transactions.tsv";
 
 /** A problem with what the user passed in. Reported in one line, without a stack trace. */
 class InputError extends Error {}
@@ -70,6 +72,16 @@ function collect(dir: string, root: string, files: SourceFile[], skipped: Skippe
         files.push({ filename: shown, raw: readFileSync(path, "utf8") });
       } catch (error) {
         skipped.push({ file: shown, reason: `could not be read: ${describe(error)}` });
+      }
+    } else if (entry.isFile() && entry.name.toLowerCase() === TRANSACTIONS_FILE) {
+      // Written by the zapscope extractor: transaction code, tab, program.
+      try {
+        for (const line of readFileSync(path, "utf8").split(/\r?\n/).slice(1)) {
+          const [code, program] = line.split("\t").map((cell) => cell.trim().toUpperCase());
+          if (code && program) transactions.set(code, program);
+        }
+      } catch {
+        // As below: the transactions stay unmatched, which the report states.
       }
     } else if (entry.isFile() && entry.name.toLowerCase().endsWith(".tran.xml")) {
       // Only used to tie usage rows that name a transaction to its program. Not source, so not counted as a file.

@@ -95,3 +95,64 @@ test("cli: a usage file that matches nothing is ignored loudly", (t) => {
   assert.match(result.stderr, /WARNING: The usage file was ignored/);
   assert.ok(!result.stdout.includes("code seen running"));
 });
+
+test("cli: an export of the extractor, an SCMON list and a catalog file work together", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "zapscope-test-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = join(root, "export");
+  const out = join(root, "out");
+  mkdirSync(source);
+  // The extractor writes every include of a class and of a function group as its own file.
+  const files: Record<string, string> = {
+    "zcl_price.clas.cu.abap": "class ZCL_PRICE definition public create public .\npublic section.\n  methods READ.\n",
+    "zcl_price.clas.cm001.abap": "method READ.\n  SELECT * FROM konv INTO TABLE lt_konv.\nendmethod.\n",
+    "zfg.fugr.saplzfg.abap": "INCLUDE lzfgtop.\nINCLUDE lzfgu01.\n",
+    "zfg.fugr.lzfgtop.abap": "FUNCTION-POOL zfg.\n",
+    "zfg.fugr.lzfgu01.abap": "FUNCTION z_status.\n  SELECT * FROM vbuk INTO TABLE lt_vbuk.\nENDFUNCTION.\n",
+    "zrep.prog.abap": "REPORT zrep.\nSELECT * FROM zold INTO TABLE lt_old.\n",
+    "zidle.prog.abap": "REPORT zidle.\nSELECT * FROM vbup INTO TABLE lt_vbup.\n",
+    "zapscope-transactions.tsv": "tcode\tprogram\nZR01\tZREP\n",
+    "zapscope-manifest.tsv": "object_type\tobject_name\tpackage\tauthor\tinclude\tfile\n",
+  };
+  for (const [name, raw] of Object.entries(files)) writeFileSync(join(source, name), raw);
+  const usage = join(root, "scmon.txt");
+  writeFileSync(
+    usage,
+    "OBJECT\tOBJ_NAME\tPROCTYPE\tPROCNAME\tCLASSNAME\tCOUNTER\n" +
+      "PROG\tZCL_PRICE=====================CP\tMETH\tREAD\tZCL_PRICE\t1.200\n" +
+      "FUNC\tZ_STATUS\t\t\t\t40\n" +
+      "TRAN\tZR01\t\t\t\t7\n",
+  );
+  const catalog = join(root, "catalog.csv");
+  writeFileSync(catalog, "object_type;object_name;note\nTABL;ZOLD;123\nDTEL;MATNR;\n");
+
+  let result = run([source, "--usage", usage, "--usage-days", "400", "--catalog", catalog, "--out", out]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^7 source files found: 7 analysed, 0 not analysed$/m);
+  assert.match(result.stdout, /3 of 3 names match a scanned object/);
+  assert.equal(result.stderr, "");
+
+  const report = JSON.parse(readFileSync(join(out, "report.json"), "utf8")) as AnalysisResult;
+  const byName = new Map(report.objects.map((o) => [o.name, o]));
+  assert.deepEqual(
+    ["ZCL_PRICE", "ZFG", "ZREP", "ZIDLE"].map((name) => [byName.get(name)?.type, byName.get(name)?.usage?.executions, byName.get(name)?.findings.length]),
+    [
+      ["CLAS", 1200, 1],
+      ["FUGR", 40, 1],
+      ["PROG", 7, 1],
+      ["PROG", 0, 1],
+    ],
+  );
+  assert.deepEqual(report.summary.usage?.matchedBy, { "class pool": 1, "function module": 1, transaction: 1 });
+  assert.equal(report.summary.usage?.windowDays, 400);
+  assert.equal(byName.get("ZREP")?.findings[0]?.verified, "user");
+  assert.deepEqual(report.meta.catalog.user, { file: "catalog.csv", rows: 2, added: 1, alreadyKnown: 0, unsupported: { DTEL: 1 } });
+
+  result = run([source, "--usage-days", "400", "--out", out]);
+  assert.equal(result.status, 2);
+  assert.match(result.stderr, /--usage-days needs --usage/);
+  result = run([source, "--usage", usage, "--usage-days", "a year", "--out", out]);
+  assert.match(result.stderr, /--usage-days: expected a whole number of days above 0/);
+  result = run([source, "--catalog", join(root, "missing.csv"), "--out", out]);
+  assert.match(result.stderr, /^zapscope: Cannot read the catalog file/);
+});
