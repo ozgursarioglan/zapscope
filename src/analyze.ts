@@ -1,8 +1,6 @@
 import * as abaplint from "@abaplint/core";
-import { FUNCTIONS } from "./catalog/functions.js";
+import { BUILT_IN, mergeCatalog, type Catalog, type UserCatalog } from "./catalog/index.js";
 import type { Verified } from "./catalog/source.js";
-import { TABLES } from "./catalog/tables.js";
-import { TRANSACTIONS } from "./catalog/transactions.js";
 import { addEffort, DEFAULT_EFFORT, effortWeights, estimateObject, isDefaultEffort, ZERO, type EffortConfig } from "./effort.js";
 import type { AnalysisResult, EffortRange, Finding, ObjectResult, Severity, SkippedFile, Summary, UsageData } from "./model.js";
 import { RULES } from "./rules/index.js";
@@ -24,6 +22,8 @@ export interface AnalyzeOptions {
   now?: Date;
   /** Files the caller found but could not hand over (unreadable, symbolic links). They are counted and listed. */
   skipped?: readonly SkippedFile[];
+  /** Entries to check for in addition to the built-in catalog, from `parseCatalog`. */
+  catalog?: UserCatalog;
   /** Transaction code → the program it starts, both upper case. Lets usage rows that name a transaction be matched. */
   transactions?: ReadonlyMap<string, string>;
 }
@@ -105,7 +105,7 @@ interface Analyzed {
   standalone: boolean;
 }
 
-function analyzeUnit(unit: Unit, effort: EffortConfig): Analyzed {
+function analyzeUnit(unit: Unit, effort: EffortConfig, catalog: Catalog): Analyzed {
   const findings: Finding[] = [];
   const includes = new Set<string>();
   const functionModules: string[] = [];
@@ -116,7 +116,7 @@ function analyzeUnit(unit: Unit, effort: EffortConfig): Analyzed {
   let unparsedStatements = 0;
   // Constants are often declared in one include and used in another, so names
   // are resolved across all files of the object.
-  const context = literalContext(unit.files.flatMap(({ abap }) => abap.getStatements()));
+  const context = { ...literalContext(unit.files.flatMap(({ abap }) => abap.getStatements())), catalog };
 
   for (const { path, abap } of unit.files) {
     files.push(path);
@@ -150,6 +150,7 @@ function analyzeUnit(unit: Unit, effort: EffortConfig): Analyzed {
           line: r.statement.getStart().getRow(),
           message: r.message,
           target: r.target,
+          area: r.area,
           note: r.note,
           verified: r.verified,
           snippet: text.length > SNIPPET_LENGTH ? `${text.slice(0, SNIPPET_LENGTH)}…` : text,
@@ -173,13 +174,13 @@ function analyzeUnit(unit: Unit, effort: EffortConfig): Analyzed {
   return { result, includes, functionModules, standalone };
 }
 
-function catalogSize(): AnalysisResult["meta"]["catalog"] {
-  const all: { verified: Verified }[] = [...Object.values(TABLES), ...Object.values(TRANSACTIONS), ...Object.values(FUNCTIONS)];
+function catalogSize(catalog: Catalog): Omit<AnalysisResult["meta"]["catalog"], "user"> {
+  const all: { verified: Verified }[] = [...Object.values(catalog.tables), ...Object.values(catalog.transactions), ...Object.values(catalog.functions)];
   const count = (verified: Verified): number => all.filter((entry) => entry.verified === verified).length;
   return {
-    tables: Object.keys(TABLES).length,
-    transactions: Object.keys(TRANSACTIONS).length,
-    functions: Object.keys(FUNCTIONS).length,
+    tables: Object.keys(catalog.tables).length,
+    transactions: Object.keys(catalog.transactions).length,
+    functions: Object.keys(catalog.functions).length,
     checked: count("checked"),
     partly: count("partly"),
     unchecked: count("unchecked"),
@@ -455,7 +456,9 @@ export function analyze(files: readonly SourceFile[], options: AnalyzeOptions = 
   skippedFiles.sort((a, b) => compare(a.file, b.file));
 
   const effort = options.effort ?? DEFAULT_EFFORT;
-  const analyzed = units.map((unit) => analyzeUnit(unit, effort));
+  const merged = options.catalog ? mergeCatalog(options.catalog) : undefined;
+  const catalog = merged?.catalog ?? BUILT_IN;
+  const analyzed = units.map((unit) => analyzeUnit(unit, effort, catalog));
   const objects = analyzed.map((a) => a.result);
   const warnings: string[] = [];
 
@@ -484,7 +487,12 @@ export function analyze(files: readonly SourceFile[], options: AnalyzeOptions = 
       parserVersion: abaplint.Registry.abaplintVersion(),
       generatedAt: (options.now ?? new Date()).toISOString(),
       input: options.input ?? "",
-      catalog: catalogSize(),
+      catalog: {
+        ...catalogSize(catalog),
+        ...(options.catalog && merged
+          ? { user: { file: options.catalog.file, rows: options.catalog.rows, added: merged.added, alreadyKnown: merged.alreadyKnown, unsupported: options.catalog.unsupported } }
+          : {}),
+      },
       effort: effortWeights(effort),
       effortIsDefault: isDefaultEffort(effort),
     },

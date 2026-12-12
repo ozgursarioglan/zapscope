@@ -1,5 +1,4 @@
 import * as abaplint from "@abaplint/core";
-import { TRANSACTIONS } from "../catalog/transactions.js";
 import { resolve, type Rule, type RuleContext, type Statement } from "./rule.js";
 
 const CALL = /^(?:CALL|LEAVE TO) TRANSACTION\s+('[^']*'|\S+?)\.?(?:\s|$)/i;
@@ -55,7 +54,7 @@ function calls(statements: readonly Statement[], context: RuleContext): Call[] {
       if (BATCH_INPUT_ROUTINE.test(routine)) {
         for (const match of text.matchAll(QUOTED)) {
           const code = (match[1] ?? "").toUpperCase();
-          if (TRANSACTIONS[code]) found.push({ statement: st, code, batchInput: true, certain: false, through: `routine ${routine}` });
+          if (context.catalog.transactions[code]) found.push({ statement: st, code, batchInput: true, certain: false, through: `routine ${routine}` });
         }
       }
     }
@@ -71,7 +70,7 @@ export const obsoleteTransaction: Rule = {
   title: "Call of a transaction that is replaced in S/4HANA",
   run(statements, report, context) {
     for (const call of calls(statements, context)) {
-      const entry = call.code ? TRANSACTIONS[call.code] : undefined;
+      const entry = call.code ? context.catalog.transactions[call.code] : undefined;
       if (!entry || !call.code) continue;
       const how = `${call.through ? ` through ${call.through}` : ""}${call.batchInput && !call.through?.startsWith("a batch") ? " with batch input" : ""}`;
       const advice = call.batchInput ? (entry.batchInputChange ?? entry.advice) : entry.advice;
@@ -80,6 +79,7 @@ export const obsoleteTransaction: Rule = {
         confidence: call.certain ? "high" : "medium",
         statement: call.statement,
         target: call.code,
+        area: entry.area,
         note: call.batchInput ? (entry.batchInputNote ?? entry.note) : entry.note,
         verified: entry.verified,
         message: `Calls ${call.code}${how}. ${entry.change} ${advice}`,

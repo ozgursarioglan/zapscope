@@ -1,6 +1,3 @@
-import { FUNCTIONS } from "../catalog/functions.js";
-import { TABLES } from "../catalog/tables.js";
-import { TRANSACTIONS } from "../catalog/transactions.js";
 import type { AnalysisResult, EffortRange, Finding, ObjectResult, Severity } from "../model.js";
 import { SEVERITIES } from "../model.js";
 import { RULES } from "../rules/index.js";
@@ -255,11 +252,7 @@ const TECHNICAL_AREA = "Database-dependent code";
 
 /** The functional area a finding belongs to: from the catalog for tables and transactions, technical otherwise. */
 function areaOf(finding: Finding): string {
-  if (finding.target) {
-    const area = TABLES[finding.target]?.area ?? TRANSACTIONS[finding.target]?.area ?? FUNCTIONS[finding.target]?.area;
-    if (area) return area;
-  }
-  return TECHNICAL_AREA;
+  return finding.area ?? TECHNICAL_AREA;
 }
 
 function group(findings: readonly Finding[], keyOf: (f: Finding) => string | undefined): Map<string, Finding[]> {
@@ -380,9 +373,23 @@ function catalogChecks(result: AnalysisResult): string {
   const c = result.meta.catalog;
   const total = c.checked + c.partly + c.unchecked;
   const rest = [c.partly ? `${n(c.partly)} only in part` : "", c.unchecked ? `${n(c.unchecked)} not at all` : ""].filter(Boolean).join(", ");
-  return `${n(c.checked)} of its ${n(total)} entries were checked against the public text of SAP's Simplification List for S/4HANA 2023${
+  let user = "";
+  if (c.user) {
+    const unsupported = Object.entries(c.user.unsupported).sort((a, b) => b[1] - a[1]);
+    const skipped = unsupported.reduce((total, [, count]) => total + count, 0);
+    user =
+      ` ${n(c.user.added)} more entries come from the catalog file ${esc(c.user.file)} and were not checked by ${esc(result.meta.tool)}.` +
+      (c.user.alreadyKnown > 0 ? ` ${n(c.user.alreadyKnown)} of its entries name an object the built-in catalog already describes; the built-in entry was used.` : "") +
+      (skipped > 0
+        ? ` ${n(skipped)} of its rows were not used, because no rule checks their object type (${unsupported
+            .slice(0, 6)
+            .map(([type, count]) => `${esc(type)} ${n(count)}`)
+            .join(", ")}${unsupported.length > 6 ? ", ..." : ""}).`
+        : "");
+  }
+  return `${n(c.checked)} of its ${n(total)} built-in entries were checked against the public text of SAP's Simplification List for S/4HANA 2023${
     rest ? `, ${rest}` : ""
-  }. No SAP Note was opened, and other releases can differ.`;
+  }. No SAP Note was opened, and other releases can differ.${user}`;
 }
 
 function limitsSection(result: AnalysisResult): string {
@@ -421,7 +428,9 @@ function detailSection(result: AnalysisResult): string {
                 ? ' <span class="muted">Catalog entry only partly checked against SAP\'s documents.</span>'
                 : f.verified === "unchecked"
                   ? ' <span class="muted">Catalog entry not checked against SAP\'s documents.</span>'
-                  : ""
+                  : f.verified === "user"
+                    ? ' <span class="muted">From your catalog file.</span>'
+                    : ""
             }${
               f.note ? ` <span class="muted">SAP Note ${esc(f.note)}.</span>` : ""
             }</span></div><div class="f-code"><span class="f-where">${esc(f.file)}, line ${f.line}</span><pre>${esc(f.snippet)}</pre></div></li>`,

@@ -3,6 +3,7 @@ import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "n
 import { basename, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { analyze, type SourceFile } from "./analyze.js";
+import { parseCatalog } from "./catalog/index.js";
 import { mergeEffortConfig } from "./effort.js";
 import type { EffortRange, SkippedFile } from "./model.js";
 import { renderCsv } from "./report/csv.js";
@@ -25,6 +26,8 @@ Options:
   --usage <file>    Usage data: an SCMON or SUSG list saved as text, a CSV with the
                     columns type,name,executions, or JSON.
   --usage-days <n>  How many days the usage data covers, when the file does not say.
+  --catalog <file>  More SAP objects to look for: a CSV with the columns
+                    object_type,object_name and optionally note,severity,text.
   --config <file>   JSON file overriding the effort weights.
   --out <dir>       Where to write the report. Default: ./${TOOL_NAME}-report
   --version         Show the version.
@@ -100,6 +103,7 @@ function main(): number {
       options: {
         usage: { type: "string" },
         "usage-days": { type: "string" },
+        catalog: { type: "string" },
         config: { type: "string" },
         out: { type: "string" },
         version: { type: "boolean" },
@@ -126,7 +130,9 @@ function main(): number {
   // Read the usage and config files first: a mistake in them should stop the run before the long part.
   let usage;
   let effort;
+  let catalog;
   try {
+    catalog = values.catalog ? parseCatalog(readInput(values.catalog, "catalog file"), values.catalog) : undefined;
     usage = values.usage ? parseUsage(readInput(values.usage, "usage file"), values.usage) : undefined;
     const days = values["usage-days"];
     if (days !== undefined) {
@@ -155,7 +161,7 @@ function main(): number {
   if (files.length === 0) throw new InputError(`No .abap files found under ${source}`);
 
   // The folder name only: the report is shared, and the full path says who ran it and where.
-  const result = analyze(files, { usage, effort, input: basename(source), skipped, transactions });
+  const result = analyze(files, { usage, effort, input: basename(source), skipped, transactions, catalog });
 
   const outDir = resolve(values.out ?? `${TOOL_NAME}-report`);
   try {

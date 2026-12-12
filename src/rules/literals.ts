@@ -1,5 +1,5 @@
 import * as abaplint from "@abaplint/core";
-import type { Literal, RuleContext, Statement } from "./rule.js";
+import type { Literal, Literals, Statement } from "./rule.js";
 
 const NAME = String.raw`[\w/<>~-]+`;
 const TEXT = String.raw`(['\`])([^'\`]*)\3`;
@@ -21,7 +21,7 @@ interface Seen {
  * same literal. Names are matched by text across the whole object, without
  * scopes, so a name with two different values anywhere is left unresolved.
  */
-export function literalContext(statements: readonly Statement[]): RuleContext {
+export function literalContext(statements: readonly Statement[]): Literals {
   const seen = new Map<string, Seen>();
   const entry = (name: string): Seen => {
     const key = name.toUpperCase();

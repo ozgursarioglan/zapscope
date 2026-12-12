@@ -6,12 +6,13 @@
  * - `partly`: the change was read there, but the advice or the consequence for
  *   custom code is the author's inference.
  * - `unchecked`: written from memory.
+ * - `user`: from a catalog file the user supplied. zapscope did not check it.
  *
  * "Read" means the public text of the document. No SAP Note was opened, because
  * notes need a login; a note number on an entry says where SAP sends you, not
  * that the note was read.
  */
-export type Verified = "checked" | "partly" | "unchecked";
+export type Verified = "checked" | "partly" | "unchecked" | "user";
 
 export interface Provenance {
   source: string;

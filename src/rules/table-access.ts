@@ -1,5 +1,4 @@
 import * as abaplint from "@abaplint/core";
-import { TABLES } from "../catalog/tables.js";
 import { resolve, type Operand, type Rule, type RuleContext, type Statement } from "./rule.js";
 
 const { Statements, Expressions } = abaplint;
@@ -37,7 +36,7 @@ export const tableAccess: Rule = {
 
       tables.forEach((expr, index) => {
         const table = tableName(expr.concatTokens(), context);
-        const entry = table ? TABLES[table.value] : undefined;
+        const entry = table ? context.catalog.tables[table.value] : undefined;
         if (!table || !entry) return;
         // In a write statement the first table is the target; any further
         // tables come from a subquery and are only read.
@@ -53,6 +52,7 @@ export const tableAccess: Rule = {
           confidence: table.certain && !entry.fields ? "high" : "medium",
           statement: st,
           target: table.value,
+          area: entry.area,
           note: entry.note,
           verified: entry.verified,
           message: `${access === "write" ? "Writes to" : "Reads from"} ${table.value}. ${entry.change}${consequence ? ` ${consequence}` : ""}`,

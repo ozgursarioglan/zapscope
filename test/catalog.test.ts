@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { FUNCTIONS } from "../src/catalog/functions.js";
 import { TABLES } from "../src/catalog/tables.js";
 import { TRANSACTIONS } from "../src/catalog/transactions.js";
-import { analyze, renderCsv, renderHtml } from "../src/index.js";
+import { analyze, parseCatalog, renderCsv, renderHtml } from "../src/index.js";
 import type { Finding } from "../src/index.js";
 
 function scan(body: string, filename = "ztest.prog.abap"): Finding[] {
@@ -234,12 +234,77 @@ test("reports: the catalog check is stated in the report and on each finding", (
     { filename: "zcat.prog.abap", raw: "REPORT zcat.\nSELECT * FROM vakpa INTO TABLE lt_index.\nSELECT * FROM konv INTO TABLE lt_konv.\nCALL TRANSACTION lv_tcode.\n" },
   ]);
   const html = renderHtml(result);
-  assert.match(html, /entries were checked against the public text of SAP's Simplification List for S\/4HANA 2023, 7 only in part, 2 not at all\./);
+  assert.match(html, /built-in entries were checked against the public text of SAP's Simplification List for S\/4HANA 2023, 7 only in part, 2 not at all\./);
   assert.match(html, /No SAP Note was opened/);
   assert.equal(html.match(/Catalog entry only partly checked/g)?.length, 1);
   assert.match(html, /Not checked: 1 call with a transaction code decided at run time\./);
   const rows = renderCsv(result).trim().split("\n");
   assert.match(rows[0] ?? "", /,sap_note,catalog_entry,file,/);
-  assert.match(rows[1] ?? "", /,VAKPA,2198647,partly,/);
-  assert.match(rows[2] ?? "", /,KONV,2220005,checked,/);
+  assert.match(rows[1] ?? "", /,VAKPA,SD,2198647,partly,/);
+  assert.match(rows[0] ?? "", /,target,area,sap_note,/);
+  assert.match(rows[2] ?? "", /,KONV,SD\/MM pricing,2220005,checked,/);
+});
+
+test("catalog file: its entries are added, built-in entries win, other object types are counted", () => {
+  const raw = [
+    "Object Type;Object Name;SAP Note;Severity;Title",
+    "TABL;ZOLD_STATUS;2198647;high;Status table eliminated",
+    "VIEW;V_OLD;;;",
+    "TRAN;ZT01;2265093;low;Replaced",
+    "FUNC;SD_OLD_READ;2198647;;Removed",
+    "TABL;VBUK;999;info;Would hide the built-in entry",
+    "DTEL;MATNR;2215424;;Material number extended",
+    "DTEL;KUNNR;;;",
+    "CLAS;CL_OLD;;;",
+  ].join("\n");
+  const catalog = parseCatalog(raw, "exports/sdb.csv");
+  assert.deepEqual([catalog.file, catalog.rows, catalog.unsupported], ["sdb.csv", 8, { DTEL: 2, CLAS: 1 }]);
+
+  const code = [
+    "REPORT zuser.",
+    "SELECT * FROM zold_status INTO TABLE lt_a.",
+    "UPDATE v_old SET x = 1.",
+    "CALL TRANSACTION 'ZT01'.",
+    "CALL TRANSACTION 'ZT01' USING lt_bdc.",
+    "CALL FUNCTION 'SD_OLD_READ'.",
+    "SELECT * FROM vbuk INTO TABLE lt_b.",
+  ].join("\n");
+  const result = analyze([{ filename: "zuser.prog.abap", raw: code }], { catalog });
+  const findings = result.objects[0]?.findings ?? [];
+  assert.deepEqual(
+    findings.map((f) => [f.target, f.severity, f.verified, f.note]),
+    [
+      ["ZOLD_STATUS", "high", "user", "2198647"],
+      ["V_OLD", "medium", "user", undefined],
+      ["ZT01", "low", "user", "2265093"],
+      ["ZT01", "high", "user", "2265093"],
+      ["SD_OLD_READ", "medium", "user", "2198647"],
+      ["VBUK", "high", "checked", "2198647"],
+    ],
+  );
+  assert.match(findings[0]?.message ?? "", /Reads from ZOLD_STATUS\. Status table eliminated\. See SAP Note 2198647\./);
+  assert.equal(findings[0]?.area, "Your catalog file");
+  assert.deepEqual(result.meta.catalog.user, { file: "sdb.csv", rows: 8, added: 4, alreadyKnown: 1, unsupported: { DTEL: 2, CLAS: 1 } });
+  assert.equal(result.meta.catalog.tables, analyze([]).meta.catalog.tables + 2);
+
+  const html = renderHtml(result);
+  assert.match(html, /4 more entries come from the catalog file sdb\.csv and were not checked by zapscope\./);
+  assert.match(html, /1 of its entries name an object the built-in catalog already describes/);
+  assert.match(html, /3 of its rows were not used, because no rule checks their object type \(DTEL 2, CLAS 1\)/);
+  assert.ok(html.includes("From your catalog file."));
+  assert.match(renderCsv(result), /ZOLD_STATUS,Your catalog file,2198647,user/);
+});
+
+test("catalog file: what cannot be read exactly is an error", () => {
+  const bad: [string, RegExp][] = [
+    ["", /the file is empty/],
+    ["TABL,VBUK\n", /no header row found/],
+    ["object_type,object_name\n", /header but no data rows/],
+    ["object_type,object_name\nTABL,\n", /line 2: no object name/],
+    ["object_type,object_name\n,VBUK\n", /line 2: no object type/],
+    ["object_type,object_name,severity\nTABL,VBUK,urgent\n", /line 2: severity "urgent" is not one of high, medium, low, info/],
+    ["PK\u0003\u0004rest", /ZIP archive/],
+    ["o\u0000b\u0000", /UTF-16/],
+  ];
+  for (const [raw, message] of bad) assert.throws(() => parseCatalog(raw, "c.csv"), message, JSON.stringify(raw));
 });

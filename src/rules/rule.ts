@@ -1,4 +1,5 @@
 import type * as abaplint from "@abaplint/core";
+import type { Catalog } from "../catalog/index.js";
 import type { Verified } from "../catalog/source.js";
 import type { Confidence, Severity } from "../model.js";
 
@@ -10,6 +11,8 @@ export interface Report {
   statement: Statement;
   message: string;
   target?: string;
+  /** The functional area of the catalog entry behind the finding. */
+  area?: string;
   note?: string;
   /** How far the catalog entry behind the finding was checked against its source. */
   verified?: Verified;
@@ -22,9 +25,14 @@ export interface Literal {
   constant: boolean;
 }
 
-export interface RuleContext {
-  /** The text a name stands for, when the object's source gives it exactly one value. */
+/** Finds the text a name stands for, when the object's source gives it exactly one value. */
+export interface Literals {
   literal(name: string): Literal | undefined;
+}
+
+export interface RuleContext extends Literals {
+  /** The tables, transactions and function modules to look for. */
+  catalog: Catalog;
 }
 
 export interface Rule {
@@ -41,7 +49,7 @@ export interface Operand {
 }
 
 /** Resolves a literal, or a name that stands for one, to its text in upper case. */
-export function resolve(operand: string, context: RuleContext): Operand | undefined {
+export function resolve(operand: string, context: Literals): Operand | undefined {
   const quoted = /^(['`])(.*)\1$/.exec(operand);
   if (quoted) return { value: (quoted[2] ?? "").toUpperCase(), certain: true };
   const literal = context.literal(operand);

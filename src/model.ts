@@ -20,6 +20,8 @@ export interface Finding {
   message: string;
   /** Table or transaction the finding is about, upper case. Used to group repeated findings. */
   target?: string;
+  /** The functional area of the catalog entry behind the finding. Unset for rules without a catalog. */
+  area?: string;
   /** SAP Note to read for background. The note itself was not read when the catalog was written. */
   note?: string;
   /** How far the catalog entry behind the finding was checked against its source. Unset for rules without a catalog. */
@@ -141,7 +143,25 @@ export interface AnalysisResult {
     generatedAt: string;
     input: string;
     /** Number of entries the catalog rules check against, and how many of them were checked against their source in full. */
-    catalog: { tables: number; transactions: number; functions: number; checked: number; partly: number; unchecked: number };
+    catalog: {
+      tables: number;
+      transactions: number;
+      functions: number;
+      checked: number;
+      partly: number;
+      unchecked: number;
+      /** Set when the user supplied a catalog file. Its entries are counted above but were not checked by anyone here. */
+      user?: {
+        file: string;
+        rows: number;
+        /** Entries added to the built-in catalog. */
+        added: number;
+        /** Entries for objects the built-in catalog already describes; the built-in entry was used. */
+        alreadyKnown: number;
+        /** Rows per object type that no rule can check. */
+        unsupported: Record<string, number>;
+      };
+    };
     effort: EffortWeights;
     /** True when no `--config` values changed the built-in weights. */
     effortIsDefault: boolean;
