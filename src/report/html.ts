@@ -1,3 +1,4 @@
+import { FUNCTIONS } from "../catalog/functions.js";
 import { TABLES } from "../catalog/tables.js";
 import { TRANSACTIONS } from "../catalog/transactions.js";
 import type { AnalysisResult, EffortRange, Finding, ObjectResult, Severity } from "../model.js";
@@ -163,7 +164,8 @@ const NOT_INCLUDED = [
   "Functional redesign, for example Business Partner, credit management or output management",
   "Forms, interfaces, authorizations and data migration",
   "Adjusting modifications of SAP code (SPDD, SPAU)",
-  "Anything the catalog does not know about, such as field length changes and removed function modules",
+  "Performance work on reads that keep working, such as stock tables, material documents and finance compatibility views. They are reported as info",
+  "Anything the catalog does not know about, such as field length changes and most removed function modules",
   "Project management",
 ];
 
@@ -237,9 +239,7 @@ function effortSection(result: AnalysisResult): string {
     }. ${n(usage.rows)} rows read, ${n(usage.keys)} distinct names, ${n(usage.matchedKeys)} of them match a scanned object, ${n(usage.unmatchedCustomKeys)} custom names match nothing.${examples}</p>`;
   }
   return `<section><h2>Code-fix effort for the flagged lines</h2>
-<p>A <strong>lower bound</strong>, not a project estimate. It prices fixing and unit-testing the lines flagged below, found with a catalog of ${n(meta.catalog.tables)} tables and ${n(
-    meta.catalog.transactions,
-  )} transaction codes. SAP's own checks cover far more.</p>
+<p>A <strong>lower bound</strong>, not a project estimate. It prices fixing and unit-testing the lines flagged below, found with a catalog of ${catalogSize(result)}. SAP's own checks cover far more.</p>
 <table class="effort"><thead><tr><th>Scope</th><th class="range-cell">Range, with the calculated value marked</th><th class="num">Hours</th><th class="num">Person-days</th></tr></thead><tbody>${body}${axis}</tbody></table>
 ${usageNote}
 <h3>Not included in these hours</h3>
@@ -252,7 +252,7 @@ const TECHNICAL_AREA = "Database-dependent code";
 /** The functional area a finding belongs to: from the catalog for tables and transactions, technical otherwise. */
 function areaOf(finding: Finding): string {
   if (finding.target) {
-    const area = TABLES[finding.target]?.area ?? TRANSACTIONS[finding.target]?.area;
+    const area = TABLES[finding.target]?.area ?? TRANSACTIONS[finding.target]?.area ?? FUNCTIONS[finding.target]?.area;
     if (area) return area;
   }
   return TECHNICAL_AREA;
@@ -366,14 +366,30 @@ function objectsSection(result: AnalysisResult): string {
 <table><thead><tr><th>Object</th><th class="num">Statements</th><th>Findings</th>${hasUsage ? "<th>Usage</th>" : ""}<th class="num">Hours</th></tr></thead><tbody>${rows}</tbody></table></section>`;
 }
 
+/** The size of the catalog, for running text. */
+function catalogSize(result: AnalysisResult): string {
+  const c = result.meta.catalog;
+  return `${n(c.tables)} tables, ${n(c.transactions)} transaction codes and ${plural(c.functions, "function module")}`;
+}
+
+function catalogChecks(result: AnalysisResult): string {
+  const c = result.meta.catalog;
+  const total = c.checked + c.partly + c.unchecked;
+  const rest = [c.partly ? `${n(c.partly)} only in part` : "", c.unchecked ? `${n(c.unchecked)} not at all` : ""].filter(Boolean).join(", ");
+  return `${n(c.checked)} of its ${n(total)} entries were checked against the public text of SAP's Simplification List for S/4HANA 2023${
+    rest ? `, ${rest}` : ""
+  }. No SAP Note was opened, and other releases can differ.`;
+}
+
 function limitsSection(result: AnalysisResult): string {
   const { summary } = result;
   const items = [
     "This is a static scan of the source text. It does not know data types, so it cannot find problems such as the material number length change.",
-    `The catalog has ${n(result.meta.catalog.tables)} tables and ${n(result.meta.catalog.transactions)} transaction codes. It is not SAP's Simplification Database, and some entries are unverified. A clean report does not mean the code is ready.`,
+    `The catalog has ${catalogSize(result)}. It is not SAP's Simplification Database. ${catalogChecks(result)} A clean report does not mean the code is ready.`,
     "Only ABAP source is scanned. Dictionary objects, customizing, and code that the export does not contain (modifications, user exits in SAP includes) are not.",
-    `${plural(summary.byRule["dynamic-sql"] ?? 0, "statement")} use a table name decided at run time and were not checked.`,
-    "A transaction called through a variable, a constant or a batch-input helper routine is not checked.",
+    `Not checked: ${plural(summary.byRule["dynamic-sql"] ?? 0, "statement")} with a table name decided at run time.`,
+    `Not checked: ${plural(summary.byRule["dynamic-transaction"] ?? 0, "call")} with a transaction code decided at run time.`,
+    "Names of tables and transactions that sit in a constant or a variable are resolved by matching text within one object. A name set in another object, passed as a parameter or built at run time is not resolved.",
     `${n(summary.unparsedStatements)} of ${plural(summary.statements, "statement")} could not be parsed and were not checked.`,
     "Findings marked as heuristic follow the source top to bottom, not the real call order, and can be wrong.",
   ];
@@ -397,6 +413,12 @@ function detailSection(result: AnalysisResult): string {
         .map(
           (f) =>
             `<li><div class="f-head">${badge(f.severity)}<span>${esc(f.message)}${f.confidence === "medium" ? ' <span class="muted">Heuristic.</span>' : ""}${
+              f.verified === "partly"
+                ? ' <span class="muted">Catalog entry only partly checked against SAP\'s documents.</span>'
+                : f.verified === "unchecked"
+                  ? ' <span class="muted">Catalog entry not checked against SAP\'s documents.</span>'
+                  : ""
+            }${
               f.note ? ` <span class="muted">SAP Note ${esc(f.note)}.</span>` : ""
             }</span></div><div class="f-code"><span class="f-where">${esc(f.file)}, line ${f.line}</span><pre>${esc(f.snippet)}</pre></div></li>`,
         )

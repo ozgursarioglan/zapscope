@@ -1,9 +1,12 @@
 import * as abaplint from "@abaplint/core";
+import { FUNCTIONS } from "./catalog/functions.js";
+import type { Verified } from "./catalog/source.js";
 import { TABLES } from "./catalog/tables.js";
 import { TRANSACTIONS } from "./catalog/transactions.js";
 import { addEffort, DEFAULT_EFFORT, effortWeights, estimateObject, isDefaultEffort, ZERO, type EffortConfig } from "./effort.js";
 import type { AnalysisResult, EffortRange, Finding, ObjectResult, Severity, SkippedFile, Summary, UsageData } from "./model.js";
 import { RULES } from "./rules/index.js";
+import { literalContext } from "./rules/literals.js";
 import { executionsOf, usageKey } from "./usage.js";
 import { TOOL_NAME, TOOL_VERSION } from "./version.js";
 
@@ -105,6 +108,9 @@ function analyzeUnit(unit: Unit, effort: EffortConfig): Analyzed {
   let lines = 0;
   let statements = 0;
   let unparsedStatements = 0;
+  // Constants are often declared in one include and used in another, so names
+  // are resolved across all files of the object.
+  const context = literalContext(unit.files.flatMap(({ abap }) => abap.getStatements()));
 
   for (const { path, abap } of unit.files) {
     files.push(path);
@@ -133,9 +139,10 @@ function analyzeUnit(unit: Unit, effort: EffortConfig): Analyzed {
           message: r.message,
           target: r.target,
           note: r.note,
+          verified: r.verified,
           snippet: text.length > SNIPPET_LENGTH ? `${text.slice(0, SNIPPET_LENGTH)}…` : text,
         });
-      });
+      }, context);
     }
   }
 
@@ -152,6 +159,19 @@ function analyzeUnit(unit: Unit, effort: EffortConfig): Analyzed {
     effort: estimateObject(findings, statements, effort),
   };
   return { result, includes };
+}
+
+function catalogSize(): AnalysisResult["meta"]["catalog"] {
+  const all: { verified: Verified }[] = [...Object.values(TABLES), ...Object.values(TRANSACTIONS), ...Object.values(FUNCTIONS)];
+  const count = (verified: Verified): number => all.filter((entry) => entry.verified === verified).length;
+  return {
+    tables: Object.keys(TABLES).length,
+    transactions: Object.keys(TRANSACTIONS).length,
+    functions: Object.keys(FUNCTIONS).length,
+    checked: count("checked"),
+    partly: count("partly"),
+    unchecked: count("unchecked"),
+  };
 }
 
 /** Plain code-point order, so that results do not depend on the machine's locale. */
@@ -473,7 +493,7 @@ export function analyze(files: readonly SourceFile[], options: AnalyzeOptions = 
       parserVersion: abaplint.Registry.abaplintVersion(),
       generatedAt: (options.now ?? new Date()).toISOString(),
       input: options.input ?? "",
-      catalog: { tables: Object.keys(TABLES).length, transactions: Object.keys(TRANSACTIONS).length },
+      catalog: catalogSize(),
       effort: effortWeights(effort),
       effortIsDefault: isDefaultEffort(effort),
     },

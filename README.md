@@ -7,7 +7,7 @@ It runs offline on files you have already exported. Nothing is sent anywhere.
 > **Prototype.** A first look, not a replacement for SAP's own checks. Read [Know before you use it](#know-before-you-use-it).
 
 <p align="center">
-  <img src="assets/report.png" alt="The first screen of a zapscope report: 142 of 1,084 custom objects have lines to fix, the code-fix effort as a range, and the findings by severity, area and table" width="820">
+  <img src="assets/report.png" alt="The first screen of a zapscope report: 164 of 1,084 custom objects have lines to fix, the code-fix effort as a range, and the findings by severity, area and table" width="820">
 </p>
 
 <p align="center"><sub>Report for a public repository of real custom code: 2,775 files and 700,000 lines, scanned in about 8 seconds.</sub></p>
@@ -38,18 +38,19 @@ The source folder is an [abapGit](https://abapgit.org) export. Add `--usage usag
 
 | Rule | Finds |
 |---|---|
-| `table-access` | Reads and writes of tables that changed: FI index and totals tables, SD status tables, `KONV`, material documents, stock tables |
-| `obsolete-transaction` | `CALL TRANSACTION` to replaced transactions, such as customer and vendor maintenance. Batch input is rated highest. |
+| `table-access` | Reads and writes of tables that changed: FI index and totals tables, SD status tables, `KONV`, credit management, material documents, stock tables |
+| `obsolete-transaction` | Calls of replaced transactions, such as customer and vendor maintenance, also through a constant or a batch input routine. Batch input is rated highest. |
+| `obsolete-function` | Calls of function modules SAP stopped supporting (a handful so far) |
 | `unordered-select` | Code that relies on the row order of a `SELECT` without `ORDER BY` |
 | `native-sql`, `db-hint` | `EXEC SQL`, ADBC and database hints |
-| `dynamic-sql` | Table names decided at run time, which the other rules cannot check |
+| `dynamic-sql`, `dynamic-transaction` | Table names and transaction codes decided at run time, which the other rules cannot check |
 
 Programs, classes, function groups, Smart Forms and enhancement implementations are scanned. Every file is accounted for: the report says how many were found, analysed and skipped, and why.
 
 ## Know before you use it
 
 - **The hours are a lower bound for code fixes.** No testing, redesign, forms, interfaces or project management. The weights are assumptions, not measurements.
-- **The catalog is small.** 43 tables and 28 transaction codes, some unverified. On code that had been through a real conversion, zapscope flagged about 5% of the statements SAP's checks had marked. A clean report does not mean the code is ready.
+- **The catalog is small.** 94 tables, 83 transaction codes and 5 function modules, checked against the public text of SAP's Simplification List for S/4HANA 2023; no SAP Note was opened. On code that had been through a real conversion, zapscope flags 176 of the 736 statements SAP's checks had marked. A clean report does not mean the code is ready.
 - **No type information.** Field length changes, such as the material number, are not found.
 - **Usage data needs reshaping.** Raw SCMON or ST03N exports do not match yet. Not seen running is not proof that code is unused.
 - **You need the export first.** That means abapGit on the system. A read-only extractor is on the roadmap.
@@ -59,7 +60,7 @@ Details: [docs/reference.md](docs/reference.md).
 
 ## Roadmap
 
-1. Correct and extend the catalog, and read a Simplification Database export supplied by the user.
+1. Read a Simplification Database export supplied by the user, in place of the built-in catalog.
 2. Read SCMON and SUSG exports as they are.
 3. A read-only ABAP extractor, so that abapGit is not needed.
 

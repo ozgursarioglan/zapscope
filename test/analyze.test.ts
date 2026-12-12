@@ -67,7 +67,9 @@ SELECT * FROM mara INTO TABLE lt_mara.`),
     findings.map((f) => [f.target, f.severity, f.line]),
     [
       ["MSEG", "info", 3],
-      ["MARD", "high", 5],
+      ["MARD", "info", 4],
+      // MARD also holds material master fields, which may still be written.
+      ["MARD", "medium", 5],
     ],
   );
 });
@@ -161,7 +163,7 @@ test("db-hint: optimizer hints", () => {
   assert.match(findings[0]?.message ?? "", /ORACLE/);
 });
 
-test("obsolete-transaction: batch input is high, plain calls are medium", () => {
+test("obsolete-transaction: batch input is high, a redirected plain call is info", () => {
   const findings = of(
     scan(`
 CALL TRANSACTION 'XD02' USING lt_bdc MODE 'N'.
@@ -175,7 +177,7 @@ CALL TRANSACTION lv_tcode.`),
     findings.map((f) => [f.target, f.severity, f.line]),
     [
       ["XD02", "high", 3],
-      ["XK03", "medium", 4],
+      ["XK03", "info", 4],
       ["MB1A", "medium", 5],
     ],
   );
@@ -263,8 +265,11 @@ test("usage: an include is used when a program that includes it ran", () => {
 test("effort: batch input against a replaced transaction is priced as a rewrite", () => {
   const bdc = analyze([{ filename: "zbdc.prog.abap", raw: "REPORT zbdc.\nCALL TRANSACTION 'XK02' USING lt_bdc MODE 'N'.\n" }]);
   assert.equal(bdc.objects[0]?.effort.likely, 17);
-  const plain = analyze([{ filename: "zcall.prog.abap", raw: "REPORT zcall.\nCALL TRANSACTION 'XK03' AND SKIP FIRST SCREEN.\n" }]);
+  const plain = analyze([{ filename: "zcall.prog.abap", raw: "REPORT zcall.\nCALL TRANSACTION 'MB03' AND SKIP FIRST SCREEN.\n" }]);
   assert.equal(plain.objects[0]?.effort.likely, 3);
+  // XK03 is redirected to BP, so a plain call keeps working and costs nothing.
+  const redirected = analyze([{ filename: "zcall.prog.abap", raw: "REPORT zcall.\nCALL TRANSACTION 'XK03' AND SKIP FIRST SCREEN.\n" }]);
+  assert.equal(redirected.objects[0]?.effort.likely, 0);
 });
 
 test("usage: CSV with header, separators and missing type", () => {

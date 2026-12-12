@@ -15,8 +15,9 @@ export interface EffortConfig {
   /** Overrides of `hoursPerFinding` for single rules, by rule id. */
   hoursByRule: Record<string, Partial<Record<Severity, number>>>;
   /**
-   * Multiplier for the 2nd, 3rd, ... finding of the same rule and target in
-   * one object. The first fix establishes the pattern; the rest are copies.
+   * Multiplier for every finding but the most expensive one of the same rule
+   * and target in one object. One fix establishes the pattern; the rest are
+   * copies.
    */
   repeatFactor: number;
   /** Hours added once per object that needs any change: retest, review, transport. */
@@ -153,14 +154,21 @@ function round(hours: number): number {
 
 export function estimateObject(findings: readonly Finding[], statements: number, config: EffortConfig): EffortRange {
   const sizeFactor = config.sizeFactors.find((s) => statements <= s.maxStatements)?.factor ?? 1;
-  const seen = new Set<string>();
-  let hours = 0;
+  // Per rule and target: the sum of all findings and the most expensive one.
+  // That one is charged in full and the rest at the repeat factor, so the
+  // result does not depend on the order of the statements in the source.
+  const groups = new Map<string, { sum: number; max: number }>();
   for (const finding of findings) {
     const base = config.hoursByRule[finding.rule]?.[finding.severity] ?? config.hoursPerFinding[finding.severity];
-    const group = `${finding.rule}:${finding.target ?? ""}`;
-    hours += seen.has(group) ? base * config.repeatFactor : base;
-    seen.add(group);
+    const key = `${finding.rule}:${finding.target ?? ""}`;
+    const group = groups.get(key);
+    if (group) {
+      group.sum += base;
+      group.max = Math.max(group.max, base);
+    } else groups.set(key, { sum: base, max: base });
   }
+  let hours = 0;
+  for (const { sum, max } of groups.values()) hours += max + (sum - max) * config.repeatFactor;
   if (hours === 0) return ZERO;
   const likely = hours * sizeFactor + config.objectOverheadHours;
   return { low: round(likely * config.range.low), likely: round(likely), high: round(likely * config.range.high) };

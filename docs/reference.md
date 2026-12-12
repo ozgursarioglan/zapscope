@@ -4,7 +4,7 @@ The details behind the [README](../README.md).
 
 ## How this relates to SAP's own tools
 
-SAP's custom code checks (the ATC `S4HANA_READINESS` variants, the Custom Code Migration app, SAP Readiness Check) use the full Simplification Database, know data types and dictionary objects, and are release-specific. zapscope does none of that. On code that had been through a real conversion, it flagged about 5% of the statements those checks had marked.
+SAP's custom code checks (the ATC `S4HANA_READINESS` variants, the Custom Code Migration app, SAP Readiness Check) use the full Simplification Database, know data types and dictionary objects, and are release-specific. zapscope does none of that. On a public repository of code that had been through a real conversion, it flags 176 of the 736 statements those checks had marked. Of the 736, 303 are field-length findings, which need type information, and 93 are about row order.
 
 Use SAP's tools to find what has to change. zapscope is a quick first look at an export when you have no system access, and an experiment in putting hours and usage next to the findings.
 
@@ -48,21 +48,40 @@ An object missing from the usage data is **not proven dead**. A collection windo
 
 | Rule | Finds | Severity |
 |---|---|---|
-| `table-access` | Reads and writes of tables whose role changed: FI index and totals tables (BSIS, BSID, GLT0, ...), SD status and index tables (VBUK, VBUP, VAPMA, ...), KONV, MKPF/MSEG, stock tables | high for writes and for reads of tables that are no longer filled; info for reads that keep working through a compatibility view |
+| `table-access` | Reads and writes of tables whose role changed: FI index and totals tables (BSIS, BSID, GLT0, ...), asset and CO line items (ANEP, COEP, ...), SD status, index and document flow tables (VBUK, VBUP, VAPMA, VBFA, ...), KONV and the condition header tables, credit management tables (KNKK, S066, ...), MKPF/MSEG, stock tables. `FROM ('KONV')` and a table name in a constant are resolved. | high for writes and for reads of tables that are eliminated; info for reads that keep working through a view |
 | `unordered-select` | `UP TO n ROWS` without `ORDER BY`; `READ TABLE ... BINARY SEARCH` or `DELETE ADJACENT DUPLICATES` on a SELECT result that was never sorted | low / medium (heuristic) |
 | `native-sql` | `EXEC SQL` blocks and ADBC (`CL_SQL_*`) | medium |
 | `db-hint` | `%_HINTS` | low |
-| `obsolete-transaction` | `CALL TRANSACTION` to customer/vendor maintenance (XD01, XK02, ...), old MB goods movement transactions, FD32 | high with batch input, otherwise medium |
+| `obsolete-transaction` | Customer and supplier maintenance (XD01, XK02, ...), the old MB goods movement transactions, credit management (FD32, VKM1, ...), rebate agreements. Seen in `CALL TRANSACTION`, `LEAVE TO TRANSACTION`, `BDC_INSERT`, `ABAP4_CALL_TRANSACTION` and the recorder's `PERFORM bdc_transaction USING '<code>'`, with the code as a literal, a constant or a variable that is only ever given one value. | high with batch input; otherwise medium, or info for a transaction that is redirected |
+| `obsolete-function` | `CALL FUNCTION` of the few function modules the catalog knows | high / low |
 | `dynamic-sql` | Open SQL with a table name decided at run time, which the other rules cannot check | info |
+| `dynamic-transaction` | A transaction started with a code decided at run time, which the catalog cannot be applied to | info |
 
-The catalogs are in [`src/catalog`](../src/catalog). They were written from general knowledge of SAP's published simplification items and are **not** SAP's Simplification Database. A review against the public Simplification List found a number of entries that are wrong or imprecise, and they have not been corrected yet. Check every entry against the Simplification Item Catalog for your target release.
+### The catalog
+
+The catalogs are in [`src/catalog`](../src/catalog): 94 tables, 83 transaction codes and 5 function modules. They are **not** SAP's Simplification Database.
+
+Every entry names its source and how far it was checked. The report repeats this on each finding and in the CSV column `catalog_entry`.
+
+| Status | Entries | Meaning |
+|---|---|---|
+| `checked` | 173 | Every statement in the entry was read in the public text of SAP's Simplification List for S/4HANA 2023 FPS03, or in the Custom Code Migration Guide. |
+| `partly` | 7 | The change was read there. What it means for custom code is an inference. These are BSEG and the six SD document index tables. |
+| `unchecked` | 2 | Not read in any SAP document. These are VBRK and VBRP: SAP's own check marks them in converted code, and the reason given is from memory. |
+
+Three limits of that check:
+
+- No SAP Note was opened, because notes need a login. A note number on a finding says where SAP sends you, not that the note was read.
+- The source describes release 2023. Other target releases can differ; check an entry against the Simplification Item Catalog for yours.
+- A read that keeps working, such as a stock table or a finance compatibility view, is reported as info and carries no hours. SAP recommends changing such reads where performance matters. Set `hoursPerFinding.info` in the config to price them.
 
 ## Effort model
 
 Per object:
 
 ```
-hours = Σ findings (hours for the severity, × 0.25 for repeats of the same rule and target)
+hours = Σ findings (hours for the severity; per rule and target the most expensive
+                    finding counts in full and the others × 0.25)
         × size factor (1.0 up to 200 statements, 1.25 up to 1000, 1.5 above)
         + 1 hour object overhead (retest, review, transport)
 ```
@@ -84,7 +103,9 @@ The config is checked: an unknown setting, a number written as text or a value o
 - Static scan of source text without type information. It cannot find field-length problems such as the material number extension.
 - The catalog covers a small set of well-known changes. A clean report does not mean the code is ready.
 - Only ABAP source in the export is scanned: no DDIC objects, customizing, modifications, or user exits in SAP includes.
-- A transaction is only checked when its code is written as a literal in the `CALL TRANSACTION` statement. A code in a variable or constant, or passed to a batch-input helper routine, is not seen.
+- Names of tables and transactions in a constant or a variable are resolved by matching text within one object, without scopes. A name set in another object, passed as a parameter or built at run time is not resolved; such statements are counted as not checked.
+- A batch-input routine is recognised by its name (`bdc`, `batch_input`, `call_trans`). Batch input started any other way is not seen.
+- A change that concerns single fields, such as VAKEY in KONH, is only reported when the statement names the field.
 - Usage rows match on exact type and name. Names as SCMON or ST03N export them do not match yet, see [Usage data](#usage-data).
 - The report contains up to 160 characters of source for each finding. Treat it as confidentially as the code.
 - `unordered-select` walks each file top to bottom, not in real call order, and can be wrong in both directions.

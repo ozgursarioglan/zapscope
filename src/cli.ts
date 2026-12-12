@@ -148,7 +148,7 @@ function main(): number {
     `${s.objects} objects, ${s.lines} lines`,
     `${s.findings} findings in ${s.objectsWithFindings} objects: ${s.bySeverity.high} high, ${s.bySeverity.medium} medium, ${s.bySeverity.low} low, ${s.bySeverity.info} info`,
     `Code-fix effort for the flagged lines, all scanned code: ${range(s.effortAll)}`,
-    `  Lower bound, not a project estimate: a catalog of ${result.meta.catalog.tables} tables and ${result.meta.catalog.transactions} transaction codes, no testing or redesign.`,
+    `  Lower bound, not a project estimate: a catalog of ${result.meta.catalog.tables} tables, ${result.meta.catalog.transactions} transaction codes and ${result.meta.catalog.functions} function modules, no testing or redesign.`,
   ];
   if (s.usage?.split) {
     lines.push(`Code-fix effort, code seen running: ${range(s.usage.effortUsed)} (${s.usage.usedObjects} of ${s.objects} objects)`);

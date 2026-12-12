@@ -1,3 +1,7 @@
+import type { Verified } from "./catalog/source.js";
+
+export type { Verified } from "./catalog/source.js";
+
 export type Severity = "high" | "medium" | "low" | "info";
 
 export const SEVERITIES: readonly Severity[] = ["high", "medium", "low", "info"];
@@ -16,8 +20,10 @@ export interface Finding {
   message: string;
   /** Table or transaction the finding is about, upper case. Used to group repeated findings. */
   target?: string;
-  /** SAP Note to read for background. */
+  /** SAP Note to read for background. The note itself was not read when the catalog was written. */
   note?: string;
+  /** How far the catalog entry behind the finding was checked against its source. Unset for rules without a catalog. */
+  verified?: Verified;
   snippet: string;
 }
 
@@ -129,8 +135,8 @@ export interface AnalysisResult {
     parserVersion: string;
     generatedAt: string;
     input: string;
-    /** Number of entries the table and transaction rules check against. */
-    catalog: { tables: number; transactions: number };
+    /** Number of entries the catalog rules check against, and how many of them were checked against their source in full. */
+    catalog: { tables: number; transactions: number; functions: number; checked: number; partly: number; unchecked: number };
     effort: EffortWeights;
     /** True when no `--config` values changed the built-in weights. */
     effortIsDefault: boolean;
