@@ -26,7 +26,15 @@ node dist/src/cli.js path/to/abap-source
 
 You get `report.html` (the page above), `findings.csv` and `report.json` in `./zapscope-report`.
 
-The source folder is an [abapGit](https://abapgit.org) export. Add `--usage usage.csv` to split the result by what runs in production, and `--config weights.json` to use your own hours. Formats are in the [reference](docs/reference.md).
+The source folder is an [abapGit](https://abapgit.org) export, or the output of the read-only [extractor](extractor/zapscope_export.prog.abap).
+
+| Option | Adds |
+|---|---|
+| `--usage scmon.txt` | A split by what runs in production, from an SCMON or SUSG list |
+| `--catalog objects.csv` | Your own list of changed SAP objects on top of the built-in catalog |
+| `--config weights.json` | Your own hours |
+
+Formats are in the [reference](docs/reference.md).
 
 ## How it works
 
@@ -52,17 +60,17 @@ Programs, classes, function groups, Smart Forms and enhancement implementations 
 - **The hours are a lower bound for code fixes.** No testing, redesign, forms, interfaces or project management. The weights are assumptions, not measurements.
 - **The catalog is small.** 94 tables, 83 transaction codes and 5 function modules, checked against the public text of SAP's Simplification List for S/4HANA 2023; no SAP Note was opened. On code that had been through a real conversion, zapscope flags 176 of the 736 statements SAP's checks had marked. A clean report does not mean the code is ready.
 - **No type information.** Field length changes, such as the material number, are not found.
-- **Usage data needs reshaping.** Raw SCMON or ST03N exports do not match yet. Not seen running is not proof that code is unused.
-- **You need the export first.** That means abapGit on the system. A read-only extractor is on the roadmap.
+- **Not seen running is not proof that code is unused.** Usage names are tied to objects by naming rules that were not tested against a real SCMON export.
+- **The extractor has not been run on an SAP system yet.** It passes a syntax check. abapGit is the tested way to export.
 - **The report contains source code excerpts.** Handle it like the code.
 
 Details: [docs/reference.md](docs/reference.md).
 
 ## Roadmap
 
-1. Read a Simplification Database export supplied by the user, in place of the built-in catalog.
-2. Read SCMON and SUSG exports as they are.
-3. A read-only ABAP extractor, so that abapGit is not needed.
+1. Run the extractor and a real SCMON export on an SAP system. Both are untested there.
+2. Read SAP's Simplification Database download directly. A sample file is needed first.
+3. Calibrate the hours against a finished conversion.
 
 ## Development
 

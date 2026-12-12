@@ -10,39 +10,83 @@ Use SAP's tools to find what has to change. zapscope is a quick first look at an
 
 ## Input
 
-A folder of ABAP source in [abapGit](https://abapgit.org) layout (`zfoo.prog.abap`, `zcl_bar.clas.abap`, ...), searched recursively. A plain `zfoo.abap` is treated as a program.
+A folder of ABAP source, searched recursively. Two layouts are read:
 
-Producing that export means running abapGit on a system, which needs a developer user and creates a table and a lock object there. It exports one package at a time, and it does not export modifications or user exits that live in SAP includes. A read-only extractor is on the [roadmap](../README.md#roadmap).
+- **[abapGit](https://abapgit.org)**: `zfoo.prog.abap`, `zcl_bar.clas.abap`, `zfg.fugr.z_fm.abap`, ...
+- **The zapscope extractor** (below): the same names, with every include of a class or function group as its own file, such as `zcl_bar.clas.cm001.abap`.
+
+A plain `zfoo.abap` is treated as a program.
 
 Programs, classes, interfaces and function groups are scanned as objects. Code that abapGit stores next to other object types, such as Smart Forms (`*.ssfo.*.abap`) and enhancement implementations (`*.enho.*.abap`), is scanned too and reported under that object.
 
 **Every file is accounted for.** The console and the report state how many source files were found, how many were analysed and how many were not, and the report lists each file that was not analysed with the reason. Scan one system at a time: if the same object turns up in two folders, only the first copy is analysed and the others are listed.
 
+### Getting the source out of the system
+
+| | abapGit | zapscope extractor |
+|---|---|---|
+| Installs | a program, plus a table and a lock object on first use | one report, which can stay a local object |
+| Writes to the system | yes, its own settings | no |
+| Exports | one package at a time | by name pattern and package, in one run |
+| Also exports | Smart Forms, enhancements, transactions, dictionary objects | the transactions that start an exported program |
+| Tested on SAP systems | yes, widely used | **no, see below** |
+
+The extractor is [`extractor/zapscope_export.prog.abap`](../extractor/zapscope_export.prog.abap). Create an executable program in SE38, paste the source, activate and run it in the foreground. It selects programs, function groups, classes and interfaces from the object directory, reads the source with `READ REPORT` and saves it through the SAP GUI. An object is only exported if you may display it (`S_DEVELOP`, activity 03). The SAP GUI asks for permission to write files; allow it for the whole run, or it asks again for every file.
+
+> **The extractor has not been run on an SAP system yet.** It passes a syntax check for ABAP 7.00, and the tests feed files in its layout to zapscope. Read the source before you run it, try it on a development system first, and please [report](https://github.com/ozgursarioglan/zapscope/issues) what happens.
+
+Neither tool exports modifications of SAP code or user exits that live in SAP includes.
+
 ## Usage data
 
-How often each object ran in production. CSV with a header row naming the columns, in any order (extra columns are ignored), or exactly these three columns without a header:
+How often code ran in production: `--usage <file>`. Three kinds of file are read.
 
-```csv
-type,name,executions
-PROG,ZSD_OPEN_ORDERS,412
-CLAS,ZCL_PRICING,9120
-FUGR,ZSD_TOOLS,77
-```
+**A list from SCMON or SUSG**, saved as text or as a spreadsheet CSV. The header row is found by its column names; other columns and the title lines above the table are ignored.
 
-Names must be the object names as they appear in the report: type `PROG`, `CLAS` or `FUGR` plus the object name. A raw SCMON, UPL or ST03N export does **not** fit as it is. Those list function modules, transaction codes and generated main programs (`SAPLZSD_TOOLS`, `ZCL_PRICING====CP`), which are not mapped to objects yet, so you have to reshape the export first.
+| Column | Names that are recognised |
+|---|---|
+| Object type | `OBJECT`, `OBJ_TYPE`, `Object Type`, `type` |
+| Object name | `OBJ_NAME`, `Object Name`, `name` |
+| Main program (optional) | `PROGNAME`, `Program` |
+| Runs | `COUNTER`, `Executions`, `count`, `runs`, `calls` |
 
-The file is read strictly. A count that is not a whole number, an unknown layout or an empty file stops the run with the line number. The report states how many rows were read and how many names matched a scanned object. If nothing matches, the usage file is ignored and the report says so.
+**A plain CSV** with exactly three columns and no header: type, name, executions.
 
-or JSON, which can also state where the data came from:
+**JSON**, which can also state where the data came from:
 
 ```json
 { "source": "SCMON", "windowDays": 400,
   "objects": [{ "type": "PROG", "name": "ZSD_OPEN_ORDERS", "executions": 412 }] }
 ```
 
-An include counts as used when a program that includes it ran. An include whose including program is not in the export, such as a user exit include, cannot be matched and shows as not seen. Interfaces, Smart Forms and enhancements are reported separately as not measurable.
+For the other two kinds, pass the length of the collection window with `--usage-days 400`.
 
-An object missing from the usage data is **not proven dead**. A collection window shorter than 13 months misses year-end programs; the report warns when the window is shorter or not stated.
+### How names are tied to objects
+
+Usage tools name what ran in several ways. Each is mapped to the scanned object it belongs to:
+
+| In the usage file | Counted for |
+|---|---|
+| `PROG ZSD_OPEN_ORDERS`, `CLAS ZCL_PRICING`, `FUGR ZSD_TOOLS` | that object |
+| `SAPLZSD_TOOLS` | function group `ZSD_TOOLS` |
+| `LZSD_TOOLSU01`, `LZSD_TOOLSTOP` | function group `ZSD_TOOLS` |
+| `ZCL_PRICING===...===CP`, `...CM001` | class `ZCL_PRICING` |
+| `FUNC Z_SD_GET_STATUS` | the function group that contains the function module |
+| `TRAN ZSD01` | the program the transaction starts, if the export defines the transaction |
+| a type zapscope does not know, such as `REPORT` | the object of that name |
+
+Rows for parts of an object (`METH`, `FORM`) count for the object named in the object columns. A whole class counts as used when any of its methods ran.
+
+The report states how many rows were read, how many names match a scanned object and in which way, and gives examples of custom names that match nothing. If nothing matches, the usage file is ignored and the report says so.
+
+The file is read strictly. A count that is not a whole number, an unknown layout or an empty file stops the run with the line number. Thousands separators are accepted (`1.234`, `1,234`).
+
+### What usage data cannot say
+
+- An object missing from the usage data is **not proven dead**. A collection window shorter than 13 months misses year-end programs; the report warns when the window is shorter or not stated.
+- An include counts as used when a program that includes it ran. An include whose including program is not in the export, such as a user exit include, is reported as **not measurable**, not as unused.
+- Interfaces, Smart Forms and enhancements are not measurable either.
+- The column names above come from descriptions of SCMON and SUSG, not from an export made for this project. If your list is not read, the error names the line; please report the header row.
 
 ## Rules
 
@@ -61,19 +105,40 @@ An object missing from the usage data is **not proven dead**. A collection windo
 
 The catalogs are in [`src/catalog`](../src/catalog): 94 tables, 83 transaction codes and 5 function modules. They are **not** SAP's Simplification Database.
 
-Every entry names its source and how far it was checked. The report repeats this on each finding and in the CSV column `catalog_entry`.
+Every entry names its source and how far it was checked. The report repeats this on each finding and in the CSV column `catalog_entry`; the functional area of the entry is in the column `area`.
 
 | Status | Entries | Meaning |
 |---|---|---|
 | `checked` | 173 | Every statement in the entry was read in the public text of SAP's Simplification List for S/4HANA 2023 FPS03, or in the Custom Code Migration Guide. |
 | `partly` | 7 | The change was read there. What it means for custom code is an inference. These are BSEG and the six SD document index tables. |
 | `unchecked` | 2 | Not read in any SAP document. These are VBRK and VBRP: SAP's own check marks them in converted code, and the reason given is from memory. |
+| `user` | – | From a [catalog file](#your-own-catalog-file) you supplied. |
 
 Three limits of that check:
 
 - No SAP Note was opened, because notes need a login. A note number on a finding says where SAP sends you, not that the note was read.
 - The source describes release 2023. Other target releases can differ; check an entry against the Simplification Item Catalog for yours.
 - A read that keeps working, such as a stock table or a finance compatibility view, is reported as info and carries no hours. SAP recommends changing such reads where performance matters. Set `hoursPerFinding.info` in the config to price them.
+
+### Your own catalog file
+
+The built-in catalog is small. `--catalog <file>` adds your own list of SAP objects that changed, for example taken from the Simplification Database content in transaction SYCM:
+
+```csv
+object_type,object_name,note,severity,text
+TABL,VBUK,2198647,high,Status table eliminated
+TRAN,XD01,2265093,,Replaced by transaction BP
+FUNC,SD_VBUK_READ,2198647
+```
+
+Only `object_type` and `object_name` are required; comma, semicolon, tab and the text export of an ALV list are read. `severity` is `high`, `medium`, `low` or `info` and defaults to `medium`.
+
+- Rows of type `TABL`, `VIEW`, `TRAN` and `FUNC` are used. Other types, such as data elements and classes, are counted and named in the report, because no rule checks them.
+- Where the built-in catalog already describes an object, its entry is kept: it tells reads from writes.
+- Findings from the file are marked "From your catalog file" in the report and `user` in the CSV. Nobody checked them here.
+- A table entry from the file has one severity for reads and writes. Batch input against a transaction from the file is always rated high.
+
+SAP's Simplification Database download (the ZIP for SYCM) is **not** read. Its layout is not documented publicly, and no sample was available for this project.
 
 ## Effort model
 
@@ -106,7 +171,8 @@ The config is checked: an unknown setting, a number written as text or a value o
 - Names of tables and transactions in a constant or a variable are resolved by matching text within one object, without scopes. A name set in another object, passed as a parameter or built at run time is not resolved; such statements are counted as not checked.
 - A batch-input routine is recognised by its name (`bdc`, `batch_input`, `call_trans`). Batch input started any other way is not seen.
 - A change that concerns single fields, such as VAKEY in KONH, is only reported when the statement names the field.
-- Usage rows match on exact type and name. Names as SCMON or ST03N export them do not match yet, see [Usage data](#usage-data).
+- Usage names are tied to objects by naming rules, see [Usage data](#usage-data). The rules were written from descriptions of SCMON and SUSG, not tested against a real export.
+- The extractor has not been run on an SAP system yet.
 - The report contains up to 160 characters of source for each finding. Treat it as confidentially as the code.
 - `unordered-select` walks each file top to bottom, not in real call order, and can be wrong in both directions.
 - Statements the parser cannot read are counted in the report and not checked.
