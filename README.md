@@ -14,15 +14,14 @@ It runs offline on files you have already exported. Nothing is sent anywhere.
 
 ## Quick start
 
-On your own computer, with [Node.js](https://nodejs.org) 22 or later. Nothing is installed on the SAP system.
+1. **Export the custom code** from the development system, with [abapGit](https://abapgit.org) or the read-only [extractor](extractor/zapscope_export.prog.abap). Nothing is installed in production. [How to export](docs/reference.md#getting-the-source-out-of-the-system).
+2. **Scan the folder** on your own computer. It needs [Node.js](https://nodejs.org) 22 or later.
 
-```sh
-npx zapscope path/to/abap-source
-```
+   ```sh
+   npx zapscope path/to/abap-source
+   ```
 
-You get `report.html` (the page above), `findings.csv` and `report.json` in `./zapscope-report`.
-
-The source folder is an [abapGit](https://abapgit.org) export, or the output of the read-only [extractor](extractor/zapscope_export.prog.abap).
+3. **Open `zapscope-report/report.html`.** It is the page above. `findings.csv` and `report.json` are written next to it.
 
 | Option | Adds |
 |---|---|
