@@ -27,8 +27,10 @@
     "node": ">=22"
   },
   "scripts": {
+    "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "build": "tsc",
-    "test": "tsc && node --test \"dist/test/**/*.test.js\""
+    "test": "tsc && node --test \"dist/test/**/*.test.js\"",
+    "prepack": "npm run clean && npm run build"
   },
   "keywords": [
     "abap",

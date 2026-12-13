@@ -14,14 +14,10 @@ It runs offline on files you have already exported. Nothing is sent anywhere.
 
 ## Quick start
 
-Needs Node.js 22 or later.
+On your own computer, with [Node.js](https://nodejs.org) 22 or later. Nothing is installed on the SAP system.
 
 ```sh
-git clone https://github.com/ozgursarioglan/zapscope.git
-cd zapscope
-npm install
-npm run build
-node dist/src/cli.js path/to/abap-source
+npx zapscope path/to/abap-source
 ```
 
 You get `report.html` (the page above), `findings.csv` and `report.json` in `./zapscope-report`.
@@ -81,7 +77,11 @@ Details: [docs/reference.md](docs/reference.md).
 ## Development
 
 ```sh
+git clone https://github.com/ozgursarioglan/zapscope.git
+cd zapscope
+npm install
 npm test
+node dist/src/cli.js path/to/abap-source
 ```
 
 Parsing is done by [`@abaplint/core`](https://github.com/abaplint/abaplint) (MIT).
