@@ -27,7 +27,6 @@ TYPES: BEGIN OF ty_object,
          object   TYPE tadir-object,
          obj_name TYPE tadir-obj_name,
          devclass TYPE tadir-devclass,
-         author   TYPE tadir-author,
        END OF ty_object,
        ty_objects TYPE STANDARD TABLE OF ty_object WITH DEFAULT KEY,
        ty_line    TYPE c LENGTH 255,
@@ -151,7 +150,7 @@ FORM run.
     ENDIF.
   ENDIF.
 
-  SELECT object obj_name devclass author FROM tadir
+  SELECT object obj_name devclass FROM tadir
     INTO TABLE lt_objects
     WHERE pgmid = 'R3TR'
       AND object IN ('PROG', 'FUGR', 'CLAS', 'INTF')
@@ -165,7 +164,7 @@ FORM run.
   SORT lt_objects BY object obj_name.
   DESCRIBE TABLE lt_objects LINES lv_total.
 
-  CONCATENATE 'object_type' 'object_name' 'package' 'author' 'include' 'file'
+  CONCATENATE 'object_type' 'object_name' 'package' 'include' 'file'
     INTO lv_line SEPARATED BY gv_tab.
   APPEND lv_line TO gt_manifest.
 
@@ -377,7 +376,7 @@ FORM export_include USING is_object TYPE ty_object iv_include TYPE sy-repid iv_f
   IF lv_ok = abap_false.
     RETURN.
   ENDIF.
-  CONCATENATE is_object-object is_object-obj_name is_object-devclass is_object-author iv_include iv_file
+  CONCATENATE is_object-object is_object-obj_name is_object-devclass iv_include iv_file
     INTO lv_line SEPARATED BY gv_tab.
   APPEND lv_line TO gt_manifest.
 ENDFORM.

@@ -112,7 +112,7 @@ test("cli: an export of the extractor, an SCMON list and a catalog file work tog
     "zrep.prog.abap": "REPORT zrep.\nSELECT * FROM zold INTO TABLE lt_old.\n",
     "zidle.prog.abap": "REPORT zidle.\nSELECT * FROM vbup INTO TABLE lt_vbup.\n",
     "zapscope-transactions.tsv": "tcode\tprogram\nZR01\tZREP\n",
-    "zapscope-manifest.tsv": "object_type\tobject_name\tpackage\tauthor\tinclude\tfile\n",
+    "zapscope-manifest.tsv": "object_type\tobject_name\tpackage\tinclude\tfile\n",
   };
   for (const [name, raw] of Object.entries(files)) writeFileSync(join(source, name), raw);
   const usage = join(root, "scmon.txt");
