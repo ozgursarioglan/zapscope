@@ -41,7 +41,7 @@ Formats are in the [reference](docs/reference.md).
 ## How it works
 
 <p align="center">
-  <img src="assets/architecture.png" alt="zapscope takes an ABAP source export, a built-in catalog and optional effort weights and usage data, runs five steps (collect files, parse, check the rules, price the findings, match usage) and writes report.html, findings.csv and report.json. Everything runs on your machine; exporting from the SAP system with abapGit is a separate step." width="100%">
+  <img src="assets/architecture.png" alt="zapscope takes an ABAP source export, a catalog of changed SAP objects (built in, plus your own list) and optional effort weights and usage data, runs five steps (collect files, parse, check the rules, price the findings, match usage) and writes report.html, findings.csv and report.json. Everything runs on your computer; exporting from the SAP system with abapGit or the extractor is a separate step." width="100%">
 </p>
 
 ## What it checks
