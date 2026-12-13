@@ -35,7 +35,7 @@ Both run on the development system: creating a program needs a developer user on
 
 The extractor is [`extractor/zapscope_export.prog.abap`](../extractor/zapscope_export.prog.abap). Create an executable program in SE38, paste the source, activate and run it in the foreground. It selects programs, function groups, classes and interfaces from the object directory, reads the source with `READ REPORT` and saves it through the SAP GUI. An object is only exported if you may display it (`S_DEVELOP`, activity 03). The SAP GUI asks for permission to write files; allow it for the whole run, or it asks again for every file.
 
-> **The extractor has not been run on an SAP system yet.** It passes a syntax check for ABAP 7.00, and the tests feed files in its layout to zapscope. Read the source before you run it, try it on a development system first, and please [report](https://github.com/ozgursarioglan/zapscope/issues) what happens.
+> **The extractor has not been run on an SAP system yet.** It passes a syntax check for ABAP 7.00, and the tests feed files in its layout to zapscope. Read the source before you run it, try it on a development system first, and please report what happens: [what to try and what to send back](try-the-extractor.md).
 
 Neither tool exports modifications of SAP code or user exits that live in SAP includes.
 

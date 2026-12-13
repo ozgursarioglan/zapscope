@@ -69,7 +69,7 @@ Details: [docs/reference.md](docs/reference.md).
 
 ## Roadmap
 
-1. Run the extractor and a real SCMON export on an SAP system. Both are untested there.
+1. Run the extractor and a real SCMON export on an SAP system. Both are untested there. If you can reach a development system, [15 minutes of your time](docs/try-the-extractor.md) would help.
 2. Read SAP's Simplification Database download directly. A sample file is needed first.
 3. Calibrate the hours against a finished conversion.
 
