@@ -36,6 +36,12 @@ The source folder is an [abapGit](https://abapgit.org) export, or the output of 
 
 Formats are in the [reference](docs/reference.md).
 
+<p align="center">
+  <img src="assets/report-usage.png" alt="The effort section of a report with usage data: hours for all scanned code, for code seen running, for code not seen in the usage data and for code that usage data cannot measure, followed by how many names in the usage file matched a scanned object" width="820">
+</p>
+
+<p align="center"><sub>With <code>--usage</code>: the same code split by what runs. The usage data in this picture is a generated sample, not from a real system.</sub></p>
+
 ## How it works
 
 <p align="center">
