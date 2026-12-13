@@ -1,5 +1,7 @@
 # zapscope
 
+[![npm version](https://img.shields.io/npm/v/zapscope?logo=npm)](https://www.npmjs.com/package/zapscope) [![Node.js version](https://img.shields.io/node/v/zapscope?logo=nodedotjs&logoColor=white)](https://nodejs.org) [![License](https://img.shields.io/npm/l/zapscope)](LICENSE)
+
 A "ZAP" is an SAP system with so much custom Z code that it has become its own product. zapscope scans exported ABAP for a known set of changes that a move from ECC to S/4HANA requires, and shows where they are and roughly what fixing them costs.
 
 It runs offline on files you have already exported. Nothing is sent anywhere.
