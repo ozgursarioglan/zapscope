@@ -1,49 +1,83 @@
-# Extractor'ı bir SAP sisteminde denemek
+# zapscope'u bir SAP sisteminde deneme: adım adım kurulum ve kullanım
 
-Extractor ve SCMON listelerinin okunması bugüne kadar gerçek bir sistemde çalışmadı. Bir geliştirme sistemine erişiminiz varsa yaklaşık 15 dakikanız bunu netleştirir. Teşekkürler.
+zapscope'un dışa aktarma programı ve SCMON listelerini okuyan bölümü bugüne kadar gerçek bir SAP sisteminde denenmedi. Bir geliştirme sistemine erişiminiz varsa aşağıdaki adımlar yaklaşık 15 dakikanızı alır ve bu eksiği kapatır. Şimdiden teşekkürler.
 
 English: [try-the-extractor.md](try-the-extractor.md)
 
-## Gerekenler
+## Başlamadan önce
 
-- Bir geliştirme sistemi (ECC 6.0 ya da daha yeni bir ABAP sürümü) ve orada program oluşturabilen bir kullanıcı. ECC'de bu, geliştirici anahtarı olan kullanıcı demek.
-- SAP GUI (Windows ya da Java).
-- 3. adım için bilgisayarınızda [Node.js](https://nodejs.org) 22 ya da daha yenisi.
+Şunlara ihtiyacınız var:
 
-## Program ne yapıyor
+- Bir SAP geliştirme sistemi: ECC 6.0 ya da daha yeni bir ABAP sürümü.
+- Bu sistemde program oluşturabilen bir kullanıcı. ECC'de bunun için geliştirici anahtarı gerekir.
+- SAP GUI (Windows ya da Java sürümü).
+- Kendi bilgisayarınızda [Node.js](https://nodejs.org) 22 ya da daha yeni bir sürüm. Kuramıyorsanız 2. bölümü atlayabilirsiniz; 1. bölümün sonuçları tek başına da işe yarar.
 
-Nesne dizinini okur (`TADIR`, `TRDIR`, `TSTC`), kaynak kodu `READ REPORT` ile okur ve dosyaları SAP GUI üzerinden bilgisayarınıza kaydeder. Sistemde hiçbir şeyi değiştirmez. Çalıştırmadan önce lütfen [kaynağı](../extractor/zapscope_export.prog.abap) okuyun; 500 satırdan kısa.
+Program yalnızca okuma yapar: nesne dizinini (`TADIR`, `TRDIR`, `TSTC`) ve kaynak kodu okur, dosyaları SAP GUI aracılığıyla bilgisayarınıza kaydeder. Sistemde hiçbir şeyi değiştirmez. Çalıştırmadan önce [kaynak kodunu](../extractor/zapscope_export.prog.abap) okumanızı öneririz; 500 satırdan kısadır.
 
-## Adımlar
+## 1. bölüm: Kodu SAP'den dışa aktarma
 
-1. **Programı oluşturun.** SE38'de `ZAPSCOPE_EXPORT` adında çalıştırılabilir bir programı yerel nesne (`$TMP`) olarak oluşturun, kaynağı yapıştırın ve etkinleştirin. Bazı satırlar 72 karakterden uzun; bu yüzden front-end editörü kullanın (Utilities → Settings → ABAP Editor).
-2. **Ön planda çalıştırın.** İlk denemede tek bir paket girin ki çabuk bitsin. Hedef klasörü F4 ile seçin. SAP GUI programın dosya yazmasına izin verip vermediğinizi sorduğunda izin verin ve kararı hatırlamasını seçin; yoksa her dosya için yeniden sorar.
-3. **Klasörü taratın.**
+1. SAP GUI ile geliştirme sistemine girin ve SE38 işlem kodunu açın.
+2. Program adı olarak `ZAPSCOPE_EXPORT` yazın ve programı oluşturun. Tür olarak "Executable program" seçin, yerel nesne (`$TMP`) olarak kaydedin.
+3. [Kaynak kodunun](../extractor/zapscope_export.prog.abap) tamamını kopyalayıp editöre yapıştırın. Bazı satırlar 72 karakterden uzundur; satırlar kesilirse Utilities → Settings → ABAP Editor yolundan "Front-End Editor" seçeneğine geçin.
+4. Programı kaydedin ve etkinleştirin (Activate, Ctrl+F3). Hata çıkarsa mesajı ve satır numarasını not edin; bu bilgi bizim için çok değerlidir.
+5. Programı F8 ile çalıştırın. Arka planda çalıştırmayın, çünkü dosyalar SAP GUI üzerinden yazılır.
+6. Seçim ekranını doldurun:
+   - **Object name:** Önerilen değerleri (`Z*`, `Y*` ve benzerleri) olduğu gibi bırakabilirsiniz.
+   - **Package:** İlk denemede tek bir paket yazın; böylece program kısa sürede biter.
+   - **Target folder on this PC:** F4 ile bilgisayarınızda boş bir klasör seçin.
+7. Yeniden F8'e basın. SAP GUI, programın bilgisayarınıza dosya yazmasına izin verip vermediğinizi sorar. İzin verin ve kararınızın hatırlanmasını seçin; aksi hâlde aynı soru her dosya için yeniden gelir.
+8. Program bittiğinde ekrana bir özet gelir: "Objects selected", "Objects exported", "Files written" ve altındaki satırlar. Bu ekranın görüntüsünü alın ya da sayıları not edin.
+
+Seçtiğiniz klasörde artık `.abap` uzantılı kaynak dosyaları ile `zapscope-manifest.tsv` ve `zapscope-transactions.tsv` dosyaları bulunur.
+
+## 2. bölüm: Klasörü bilgisayarınızda tarama
+
+1. Node.js kurulu değilse [nodejs.org](https://nodejs.org) adresinden kurun.
+2. Bir komut satırı açın (Windows'ta PowerShell, macOS'ta Terminal) ve sürümü denetleyin. Sonuç `v22` ya da daha büyük olmalıdır:
 
    ```sh
-   npx zapscope hedef/klasor
+   node --version
    ```
 
-4. **Varsa kullanım verisi.** SCMON ya da SUSG verisini görüntüleyin, listeyi yerel dosya olarak kaydedin (dönüştürülmemiş ya da sekmeli metin), sonra çalıştırın:
+3. Dışa aktardığınız klasörü taratın. Örnekteki klasör yolunun yerine kendi klasörünüzün yolunu yazın:
 
    ```sh
-   npx zapscope hedef/klasor --usage liste.txt
+   npx zapscope "C:\zapscope-export"
    ```
 
-5. **Temizlik.** SE38'de `ZAPSCOPE_EXPORT` programını silin.
+   İlk çalıştırmada `npx`, zapscope paketini indirmek için onay ister; `y` yazıp Enter'a basın. Tarama bilgisayarınızda yapılır, kodunuz hiçbir yere gönderilmez.
+4. Komut bittiğinde, komutu çalıştırdığınız klasörde `zapscope-report` adında bir klasör oluşur. İçindeki `report.html` dosyasını tarayıcıda açarak raporu görebilirsiniz.
+5. Komut satırında beliren satırları kopyalayın. Bu satırlar yalnızca sayı içerir: dosya, nesne ve bulgu sayıları ile tahmini saat aralığı.
 
-## Geri gönderilecekler
+## 3. bölüm: Kullanım verisi (isteğe bağlı)
 
-Kaynak kod ve nesne adı gerekmiyor. Paylaşmak istemediğiniz her şeyi çıkarın.
+Erişebildiğiniz bir sistemde SCMON ya da SUSG verisi varsa:
 
-- SAP_BASIS sürümü ve destek paketi (System → Status), sistemin Unicode olup olmadığı ve hangi SAP GUI'yi kullandığınız.
-- Program etkinleşti mi? Etkinleşmediyse hata mesajı ve satır numarası.
-- Programın sonunda gösterdiği liste: seçilen nesne, dışa aktarılan nesne, yazılan dosya sayıları ve altındaki satırlar.
-- Çalışmanın ne kadar sürdüğü.
-- Dışa aktarılan bir program ve bir sınıfta göz kontrolü: kod eksiksiz mi, yorumlardaki ş, ğ, ü gibi harfler bozulmuş mu?
-- zapscope'un konsola yazdığı satırlar, rapor yolu hariç. Yalnızca sayı içerirler.
-- Kullanım verisi için: kaydedilen listenin başlık satırı (sütun adları) ve zapscope'un yazdığı `Usage file:` satırı ile uyarılar.
+1. Veriyi görüntüleyin ve listeyi yerel dosya olarak kaydedin. Biçim olarak "Unconverted" ya da "Text with Tabs" seçin.
+2. Taramayı bu dosyayla yeniden çalıştırın:
 
-`report.html` dosyasını göndermeyin: kodunuzdan alıntılar içerir.
+   ```sh
+   npx zapscope "C:\zapscope-export" --usage "C:\scmon-listesi.txt"
+   ```
 
-Sonuçları herkese açık bir [issue](https://github.com/ozgursarioglan/zapscope/issues) olarak ya da [GitHub profili](https://github.com/ozgursarioglan) üzerinden projenin sahibine özel olarak iletin.
+3. Komut satırında `Usage file:` ile başlayan satırı ve varsa uyarıları kopyalayın.
+
+## 4. bölüm: Temizlik
+
+SE38'de `ZAPSCOPE_EXPORT` programını silin. Dışa aktardığınız klasörü ve `zapscope-report` klasörünü işiniz bitince silebilirsiniz.
+
+## Bizimle paylaşmanızı istediğimiz sonuçlar
+
+Kaynak kodunuzu ya da nesne adlarınızı istemiyoruz. Paylaşmak istemediğiniz her bilgiyi çıkarabilirsiniz.
+
+- SAP_BASIS sürümü ve destek paketi düzeyi (System → Status), sistemin Unicode olup olmadığı ve kullandığınız SAP GUI.
+- Programın etkinleşip etkinleşmediği. Etkinleşmediyse hata mesajı ve satır numarası.
+- Programın sonunda gösterdiği özet ekranı ve çalışmanın ne kadar sürdüğü.
+- Kısa bir göz denetimi: Dışa aktarılan bir programı ve bir sınıfı açın. Kod eksiksiz mi? Yorum satırlarındaki ş, ğ, ü gibi harfler bozulmuş mu?
+- zapscope'un komut satırına yazdığı satırlar (rapor dosyasının yolu hariç).
+- Kullanım verisi denediyseniz: kaydettiğiniz listenin yalnızca başlık satırı (sütun adları) ile `Usage file:` satırı ve uyarılar.
+
+Lütfen `report.html` dosyasını göndermeyin; bu dosya kodunuzdan alıntılar içerir.
+
+Sonuçları herkese açık bir [issue](https://github.com/ozgursarioglan/zapscope/issues) açarak ya da [GitHub profili](https://github.com/ozgursarioglan) üzerinden proje sahibine özel olarak iletebilirsiniz.
