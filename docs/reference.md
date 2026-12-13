@@ -29,13 +29,13 @@ Programs, classes, interfaces and function groups are scanned as objects. Code t
 | Writes to the system | yes, its own settings | no |
 | Exports | one package at a time | by name pattern and package, in one run |
 | Also exports | Smart Forms, enhancements, transactions, dictionary objects | the transactions that start an exported program |
-| Tested on SAP systems | yes, widely used | **no, see below** |
+| Run on SAP systems | yes, widely used | **not yet, see below** |
 
 Both run on the development system: creating a program needs a developer user on a system that allows changes, which production does not. Development can also hold code that never reached production.
 
 The extractor is [`extractor/zapscope_export.prog.abap`](../extractor/zapscope_export.prog.abap). Create an executable program in SE38, paste the source, activate and run it in the foreground. It selects programs, function groups, classes and interfaces from the object directory, reads the source with `READ REPORT` and saves it through the SAP GUI. An object is only exported if you may display it (`S_DEVELOP`, activity 03). The SAP GUI asks for permission to write files; allow it for the whole run, or it asks again for every file.
 
-> **The extractor has not been run on an SAP system yet.** It passes a syntax check for ABAP 7.00, and the tests feed files in its layout to zapscope. Read the source before you run it, try it on a development system first, and please report what happens: [what to try and what to send back](try-the-extractor.md).
+> **The extractor is new.** It passes a syntax check for ABAP 7.00, and the tests feed files in its layout to zapscope; its first run on an SAP system is still open. Read the source before you run it, use a development system, and please report what happens: [what to try and what to send back](try-the-extractor.md).
 
 Neither tool exports modifications of SAP code or user exits that live in SAP includes.
 
@@ -173,8 +173,8 @@ The config is checked: an unknown setting, a number written as text or a value o
 - Names of tables and transactions in a constant or a variable are resolved by matching text within one object, without scopes. A name set in another object, passed as a parameter or built at run time is not resolved; such statements are counted as not checked.
 - A batch-input routine is recognised by its name (`bdc`, `batch_input`, `call_trans`). Batch input started any other way is not seen.
 - A change that concerns single fields, such as VAKEY in KONH, is only reported when the statement names the field.
-- Usage names are tied to objects by naming rules, see [Usage data](#usage-data). The rules were written from descriptions of SCMON and SUSG, not tested against a real export.
-- The extractor has not been run on an SAP system yet.
+- Usage names are tied to objects by naming rules, see [Usage data](#usage-data). The rules follow SAP's naming of generated programs and descriptions of SCMON and SUSG; a check against a list from a live system is still open.
+- The extractor's first run on an SAP system is still open.
 - The report contains up to 160 characters of source for each finding. Treat it as confidentially as the code.
 - `unordered-select` walks each file top to bottom, not in real call order, and can be wrong in both directions.
 - Statements the parser cannot read are counted in the report and not checked.

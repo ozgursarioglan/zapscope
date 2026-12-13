@@ -61,15 +61,15 @@ Programs, classes, function groups, Smart Forms and enhancement implementations 
 - **The hours are a lower bound for code fixes.** No testing, redesign, forms, interfaces or project management. The weights are assumptions, not measurements.
 - **The catalog is small.** 94 tables, 83 transaction codes and 5 function modules, checked against the public text of SAP's Simplification List for S/4HANA 2023; no SAP Note was opened. On code that had been through a real conversion, zapscope flags 176 of the 736 statements SAP's checks had marked. A clean report does not mean the code is ready.
 - **No type information.** Field length changes, such as the material number, are not found.
-- **Not seen running is not proof that code is unused.** Usage names are tied to objects by naming rules that were not tested against a real SCMON export.
-- **The extractor has not been run on an SAP system yet.** It passes a syntax check. abapGit is the tested way to export.
+- **Not seen running is not proof that code is unused.** Usage names are tied to objects by SAP's naming rules for generated programs; a check against a list from a live system is still open.
+- **The extractor is new.** It passes a syntax check for ABAP 7.00; its first run on an SAP system is still open. abapGit is the established way to export.
 - **The report contains source code excerpts.** Handle it like the code.
 
 Details: [docs/reference.md](docs/reference.md).
 
 ## Roadmap
 
-1. Run the extractor and a real SCMON export on an SAP system. Both are untested there. If you can reach a development system, [15 minutes of your time](docs/try-the-extractor.md) would help.
+1. Confirm the extractor and the reading of SCMON lists on an SAP system. If you can reach a development system, [15 minutes of your time](docs/try-the-extractor.md) would help.
 2. Read SAP's Simplification Database download directly. A sample file is needed first.
 3. Calibrate the hours against a finished conversion.
 

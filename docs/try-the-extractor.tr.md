@@ -1,6 +1,6 @@
 # zapscope'u bir SAP sisteminde deneme: adım adım kurulum ve kullanım
 
-zapscope'un dışa aktarma programı ve SCMON listelerini okuyan bölümü bugüne kadar gerçek bir SAP sisteminde denenmedi. Bir geliştirme sistemine erişiminiz varsa aşağıdaki adımlar yaklaşık 15 dakikanızı alır ve bu eksiği kapatır. Şimdiden teşekkürler.
+zapscope, gerçek ABAP kodu içeren üç açık kaynak depoda, yaklaşık 5.700 kaynak dosyasında çalıştırıldı. Dışa aktarma programı ise daha yeni: ABAP 7.00 sözdizimi denetiminden geçti, bir SAP sistemindeki ilk çalıştırması henüz yapılmadı. Bir sistemin kaydettiği SCMON listesinin okunması da aynı durumda. Bir geliştirme sistemine erişiminiz varsa aşağıdaki adımlar yaklaşık 15 dakikanızı alır ve ikisini de doğrular. Şimdiden teşekkürler.
 
 English: [try-the-extractor.md](try-the-extractor.md)
 
